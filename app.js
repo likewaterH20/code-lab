@@ -837,12 +837,12 @@ function portfolio(app) {
 
 window.CL = { get S() { return S; }, get SESS() { return SESS; }, go, startSession, PY, codeStep, save, levelOf };
 if (DEMO) {
-  S = Object.assign(blank(), { pos: DEMO === 'code' ? { 6: 8 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true } : { 1: true, 2: true }, days: [dayKey()] });
+  S = Object.assign(blank(), { pos: DEMO === 'code' ? { 6: 8 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true } : { 1: true, 2: true }, days: [dayKey()] });
   S.cards = { genai: FSRS.rate(null, 3), limits: FSRS.rate(null, 3), fourd: FSRS.rate(null, 3) };
 }
 render();
 if (DEMO && DEMO !== 'home') {
   startSession();
   if (DEMO === 'wrong') document.querySelector('.choice:not([data-right])').click();
-  if (DEMO === 'code') codeStep.api.ed.set('full_name = "John Smith"\nage = 20\n');
+  if (DEMO === 'code' && codeStep.api) codeStep.api.ed.set('full_name = "John Smith"\nage = 20\n');
 }
