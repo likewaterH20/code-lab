@@ -300,11 +300,43 @@ function render() {
   else if (VIEW === 'portfolio') portfolio(app);
   else if (VIEW === 'studio') studioView(app);
   else if (VIEW === 'end') endScreen(app);
+  else if (VIEW === 'intro') introView(app);
   else step(app);
   window.scrollTo(0, 0);
 }
 function go(v) { VIEW = v; if (v !== 'session' && v !== 'end') SESS = null; render(); }
 $('mark').addEventListener('click', () => go('home'));
+
+/* -------------------------------------------------------------- intro */
+/* his rule, 2026-11-29: "the intro video should be the first thing you go through when you start".
+   A new learner lands here before anything else. Our own video (not YouTube), so it plays from this site. */
+const isNew = () => !Object.keys(S.pos).length && !Object.keys(S.done).length && !S.days.length;
+function introView(app) {
+  const fresh = isNew();
+  const v = h('video', { playsinline: true, preload: 'metadata', poster: 'media/intro_poster_v1.jpg', 'aria-label': 'Code Lab intro, one minute' },
+    h('source', { src: 'media/intro_v1.mp4', type: 'video/mp4' }),
+    h('track', { kind: 'captions', src: 'media/intro_v1.vtt', srclang: 'en', label: 'English' }));
+  v.muted = MUTE;
+  const play = h('button', { class: 'introplay', type: 'button', 'aria-label': 'Play the intro', onclick: () => { v.play(); } },
+    h('span', { class: 'tri', 'aria-hidden': 'true' }));
+  v.addEventListener('play', () => { play.hidden = true; v.controls = true; });
+  const leave = how => {
+    S.intro = true; save(); log('intro', how + ' ' + Math.round(v.currentTime || 0));
+    v.pause();
+    if (fresh) startSession(); else go('home');
+  };
+  const btn = h('button', { class: 'btn', type: 'button', onclick: () => leave('start'), text: fresh ? 'Start level 1' : 'Back to Learn' });
+  v.addEventListener('ended', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); btn.focus({ preventScroll: true }); btn.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+  nextFn = () => leave('enter');
+  mount(app, h('div', { class: 'stack' },
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: fresh ? 'Start here' : 'Code Lab' }), '  ·  the intro'),
+      h('h1', { text: fresh ? 'One minute before you begin.' : 'The intro, again.' }),
+      h('p', { class: 'lead', text: 'What you will learn, what you will make, and the official badges and certificates you can earn after.' })),
+    h('div', { class: 'video introvideo' }, v, play),
+    h('div', { class: 'row end' },
+      fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : h('span'),
+      btn)));
+}
 
 /* --------------------------------------------------------------- home */
 function home(app) {
@@ -352,6 +384,7 @@ function home(app) {
   if (S.portfolio.length) {
     kids.push(h('button', { class: 'link', type: 'button', onclick: () => go('portfolio'), text: S.portfolio.length + (S.portfolio.length === 1 ? ' project' : ' projects') + ' in your portfolio' }));
   }
+  kids.push(h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: S.intro ? 'Watch the intro again' : 'Watch the one-minute intro' }));
   mount(app, h('div', { class: 'stack' }, kids));
   PY.warm();
 }
@@ -1046,7 +1079,10 @@ if (DEMO) {
   S = Object.assign(blank(), { pos: DEMO === 'code' ? { 8: 2 } : DEMO === 'lab' ? { 4: 1 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true } : DEMO === 'lab' ? { 1: true, 2: true, 3: true } : { 1: true, 2: true }, days: [dayKey()] });
   S.cards = { genai: FSRS.rate(null, 3), limits: FSRS.rate(null, 3), fourd: FSRS.rate(null, 3) };
   if (DEMO.indexOf('watch') === 0) { S.pos = {}; S.done = {}; S.cards = {}; }
+  if (DEMO === 'intro') { S = blank(); VIEW = 'intro'; }
 }
+/* first visit: the intro comes before anything else */
+if (!DEMO && !S.intro && isNew() && !new URLSearchParams(location.search).has('sim')) VIEW = 'intro';
 render();
 if (DEMO && DEMO.indexOf('studio-') === 0) {
   const b = { what: 'We fix cracked phone screens in under an hour', who: 'Students and busy parents', feel: 'fast, friendly, honest', name: 'Glassback', tagline: 'Your screen, fixed in an hour', color: '#0a6cff', color2: '#101820' };
@@ -1083,7 +1119,7 @@ if (DEMO && DEMO.indexOf('studio-') === 0) {
     if (go.length) go[Math.min(k, go.length - 1)].click();
     k++;
   }, 750);
-} else if (DEMO && DEMO !== 'home') {
+} else if (DEMO && DEMO !== 'home' && DEMO !== 'intro') {
   startSession();
   if (DEMO === 'wrong') document.querySelector('.choice:not([data-right])').click();
   if (DEMO === 'watchfs') { watchStep.api.fs(true); setTimeout(() => { document.querySelector('.theater').classList.add('fs'); WATCH.onTime(63); }, 1500); }
