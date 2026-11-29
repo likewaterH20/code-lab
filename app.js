@@ -32,8 +32,9 @@ const MUTE = new URLSearchParams(location.search).has('mute');
 const DEMO = new URLSearchParams(location.search).get('demo');
 
 /* -------------------------------------------------------------- state */
-const KEY = 'cl1.state';
-const blank = () => ({ v: 1, pos: {}, done: {}, cards: {}, stats: {}, portfolio: [], days: [], lastRev: {}, watched: {}, skipped: {} });
+/* cl2: levels were renumbered on 2026-11-28, so older saved progress would point at the wrong levels */
+const KEY = 'cl2.state';
+const blank = () => ({ v: 1, pos: {}, done: {}, cards: {}, stats: {}, portfolio: [], days: [], lastRev: {}, watched: {}, skipped: {}, studio: {}, certs: {}, laterLabs: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* start fresh */ }
 function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked */ } }
@@ -47,11 +48,14 @@ function log(ph, d) {
 
 const built = L => L.steps.length > 0;
 const levelOf = n => LEVELS.find(L => L.n === n);
-function currentLevel() { return LEVELS.find(L => built(L) && !S.done[L.n] && isOpen(L)) || null; }
+function currentLevel() { return LEVELS.find(L => !L.side && built(L) && !S.done[L.n] && isOpen(L)) || null; }
+const MAIN = () => LEVELS.filter(L => !L.side);
+const levelLabel = n => { const L = levelOf(n); return L && L.side ? L.short : 'Level ' + n; };
 const outcome = L => L.builds ? 'You build: ' + L.builds + '.' : 'You leave with: ' + L.gets + '.';
 const teacher = v => v.by + (v.official ? ' (official)' : '');
+const lessonLine = L => L.docs ? 'From ' + L.docs + '.' : L.hands ? 'Hands on. Have any AI assistant open in another tab.' : 'Lesson by ' + teacher(VIDEOS[L.video]) + (L.video2 && VIDEOS[L.video2].by !== VIDEOS[L.video].by ? ' and ' + teacher(VIDEOS[L.video2]) : '') + '.';
 /* a level opens when every built level before it is done, so unwritten levels never block the road */
-function isOpen(L) { return LEVELS.every(x => x.n >= L.n || !built(x) || S.done[x.n]); }
+function isOpen(L) { return L.side || LEVELS.every(x => x.side || x.n >= L.n || !built(x) || S.done[x.n]); }
 const dayKey = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 function markDay() { const k = dayKey(); if (S.days[S.days.length - 1] !== k) S.days.push(k); }
 /* days in a row, where one missed day does not break the count */
@@ -232,7 +236,7 @@ function Editor(initial, onRun) {
 let RUN = 0, autoTimer = null, keyHandler = null;
 function whereAmI() {
   const s = SESS.q[SESS.i];
-  return (s.review ? 'Review' : s.level ? 'Level ' + s.level : 'Review') + ' · ' + (SESS.i + 1) + ' of ' + SESS.q.length;
+  return (s.review ? 'Review' : s.level ? levelLabel(s.level) : 'Review') + ' · ' + (SESS.i + 1) + ' of ' + SESS.q.length;
 }
 /* one tick per step in this session: done, now, to come */
 function segs() {
@@ -281,21 +285,22 @@ document.addEventListener('keydown', e => {
 /* -------------------------------------------------------------- shell */
 let VIEW = 'home', SESS = null;
 function render() {
-  RUN++; clearTimeout(autoTimer); autoTimer = null; keyHandler = null; WATCH.stop();
+  RUN++; clearTimeout(autoTimer); autoTimer = null; keyHandler = null; WATCH.stop(); if (window.studioStop) window.studioStop();
   const inSession = VIEW === 'session';
   const nav = $('nav');
   if (inSession) mount(nav, h('button', { type: 'button', onclick: () => go('home'), text: 'Exit' }));
   else mount(nav, [['home', 'Learn'], ['map', 'Map'], ['portfolio', 'Portfolio']].map(([v, label]) =>
-    h('button', { type: 'button', 'aria-current': VIEW === v || (v === 'home' && VIEW === 'end') ? 'page' : null, onclick: () => go(v), text: label })));
+    h('button', { type: 'button', 'aria-current': VIEW === v || (v === 'home' && VIEW === 'end') || (v === 'portfolio' && VIEW === 'studio') ? 'page' : null, onclick: () => go(v), text: label })));
   $('prog').hidden = !inSession;
   if (inSession) $('prog').firstElementChild.style.width = Math.round(100 * SESS.i / SESS.q.length) + '%';
+  idleBar();   /* before the screen draws, so a screen can put its own button in the bar */
   const app = $('app');
   if (VIEW === 'home') home(app);
   else if (VIEW === 'map') map(app);
   else if (VIEW === 'portfolio') portfolio(app);
+  else if (VIEW === 'studio') studioView(app);
   else if (VIEW === 'end') endScreen(app);
   else step(app);
-  idleBar();
   window.scrollTo(0, 0);
 }
 function go(v) { VIEW = v; if (v !== 'session' && v !== 'end') SESS = null; render(); }
@@ -304,34 +309,45 @@ $('mark').addEventListener('click', () => go('home'));
 /* --------------------------------------------------------------- home */
 function home(app) {
   const L = currentLevel();
-  const due = Math.min(4, dueConcepts().length);
+  const due = Math.min(4, dueReviewable().length);
   const days = dayCount();
   const kids = [];
   if (!Object.keys(S.pos).length && !S.days.length) {
     kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Code Lab' })), h('h1', { text: 'Learn AI. Then build with it.' }),
-      h('p', { class: 'lead', text: 'No experience needed. Short official lessons from Anthropic, Google, Harvard and GitHub. After each one you practice right away. You also learn a little code, enough to understand what the AI is doing.' })));
+      h('p', { class: 'lead', text: 'No experience needed. Short video lessons, most of them official ones from Anthropic, Google Cloud and GitHub. After each one you practice right away. You also learn a little code, enough to understand what the AI is doing.' })));
   } else {
-    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker', style: 'margin:0' }, h('b', { text: days > 0 ? 'Day ' + days : 'Welcome back' }), '  ·  ', owned() + ' skills you can use')));
+    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker', style: 'margin:0' }, h('b', { text: days > 0 ? 'Day ' + days : 'Welcome back' }), '  ·  ', owned() + ' skills practiced')));
   }
   if (L) {
-    const at = S.pos[L.n] || 0, total = L.steps.length, v = VIDEOS[L.video];
+    const at = S.pos[L.n] || 0, total = L.steps.length;
     kids.push(h('section', { class: 'card stack-s' },
-      h('div', { class: 'kicker' }, h('b', { text: 'Level ' + L.n }), ' of ' + LEVELS.length),
+      h('span', { class: 'bignum', 'aria-hidden': 'true', text: String(L.n).padStart(2, '0') }),
+      h('div', { class: 'kicker' }, h('b', { text: 'Level ' + L.n }), ' of ' + MAIN().length),
       h('h2', { text: L.title }),
       h('p', { class: 'muted', text: L.goal }),
-      h('p', { class: 'small muted', text: 'Lesson by ' + teacher(v) + '.  ' + outcome(L) }),
+      h('p', { class: 'small muted', text: lessonLine(L) + '  ' + outcome(L) }),
       h('div', { class: 'meter', style: 'margin-top:20px' }, h('i', { style: 'width:' + Math.round(100 * at / total) + '%' })),
       h('div', { class: 'row end', style: 'margin-top:20px' },
         h('span', { class: 'small muted', text: (at ? 'Step ' + (at + 1) + ' of ' + total : total + ' steps') + (due ? '.  ' + due + (due === 1 ? ' review' : ' reviews') + ' first.' : '') }),
         h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: at ? 'Continue' : 'Begin' })),
-      !at && L.steps[L.steps.length - 1].t === 'project' ? h('button', { class: 'link', type: 'button', onclick: () => startTestOut(L), text: 'Know this already? Take the level test.' }) : null));
+      !at && L.steps[L.steps.length - 1].t === 'project' && !L.hands ? h('button', { class: 'link', type: 'button', onclick: () => startTestOut(L), text: 'Know this already? Take the level test.' }) : null));
   } else {
     const next = LEVELS.find(x => !built(x));
     kids.push(h('section', { class: 'card stack-s' },
       h('h2', { text: next ? 'You finished every level that is ready.' : 'You finished the course.' }),
-      h('p', { class: 'muted', text: next ? 'Level ' + next.n + ', ' + next.title + ', is next and is being written.' : 'All 14 levels are done. Reviews keep coming so the skills stay. Your projects are in the Portfolio tab.' }),
+      h('p', { class: 'muted', text: next ? 'Level ' + next.n + ', ' + next.title + ', is next and is being written.' : 'All ' + MAIN().length + ' levels are done. Reviews keep coming so the skills stay. Your projects are in the Portfolio tab.' }),
+      next ? null : h('p', { class: 'small', text: 'What you learned fades unless you use it. A few minutes of review, twice a week, helps keep it.' }),
+      next ? null : h('div', { class: 'row' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => weeklyReminder(), text: 'Add review reminders to my calendar' }), h('button', { class: 'quiet', type: 'button', onclick: () => go('portfolio'), text: 'Official badges and certificates' })),
       due ? h('div', { class: 'row end', style: 'margin-top:20px' }, h('span', { class: 'small muted', text: due + ' due for review' }),
         h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: 'Review' })) : h('p', { class: 'small muted', text: 'Nothing is due for review today.' })));
+  }
+  if (S.laterLabs.length) {
+    kids.push(h('div', { class: 'row end sideline' }, h('span', { class: 'small muted' }, S.laterLabs.length + (S.laterLabs.length === 1 ? ' hands-on task you skipped' : ' hands-on tasks you skipped')),
+      h('button', { class: 'quiet', type: 'button', onclick: () => startLaterLabs(), text: 'Do them now' })));
+  }
+  for (const sc of LEVELS.filter(x => x.side && !S.done[x.n])) {
+    kids.push(h('div', { class: 'row end sideline' }, h('span', { class: 'small muted' }, 'Short course  ·  ', h('span', { style: 'color:var(--text)', text: sc.title })),
+      h('button', { class: 'quiet', type: 'button', onclick: () => startSession(sc), text: (S.pos[sc.n] || 0) ? 'Continue' : 'Start' })));
   }
   if (S.portfolio.length) {
     kids.push(h('button', { class: 'link', type: 'button', onclick: () => go('portfolio'), text: S.portfolio.length + (S.portfolio.length === 1 ? ' project' : ' projects') + ' in your portfolio' }));
@@ -340,12 +356,31 @@ function home(app) {
   PY.warm();
 }
 
+/* a calendar file with a short weekly review, for after the course. No account and no notifications needed. */
+function weeklyReminder() {
+  const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); d.setHours(9, 0, 0, 0);
+  const p2 = n => String(n).padStart(2, '0');
+  const stamp = d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + 'T090000';
+  const url = location.origin + location.pathname;
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Code Lab//Review//EN', 'BEGIN:VEVENT', 'UID:codelab-review-' + Date.now() + '@codelab',
+    'DTSTAMP:' + stamp, 'DTSTART:' + stamp, 'DURATION:PT10M', 'RRULE:FREQ=WEEKLY;BYDAY=MO,TH;COUNT=52', 'SUMMARY:Code Lab review',
+    'DESCRIPTION:A few minutes of review helps you keep what you learned. Open ' + url, 'URL:' + url, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = h('a', { download: 'code_lab_review_reminders.ics', href: URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })) });
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 /* ------------------------------------------------------------ session */
-function reviewItem(c) {
+/* the quick questions that can bring a skill back: the extra review cards, plus questions the learner has already met */
+function reviewPool(c) {
   const pool = REVIEWS.filter(r => r.c === c);
   for (const L of LEVELS) if (S.done[L.n] || (S.pos[L.n] || 0) > 0) {
     L.steps.forEach((s, i) => { if ((s.t === 'predict' || s.t === 'pick') && s.c === c && i < (S.pos[L.n] || 0)) pool.push(s); });
   }
+  return pool;
+}
+const dueReviewable = () => dueConcepts().filter(c => reviewPool(c).length);
+function reviewItem(c) {
+  const pool = reviewPool(c);
   if (!pool.length) return null;
   let k = Math.floor(Math.random() * pool.length);
   const sig = x => x.code || x.q;
@@ -353,23 +388,32 @@ function reviewItem(c) {
   S.lastRev[c] = sig(pool[k]);
   return Object.assign({ t: 'predict' }, pool[k], { review: true });
 }
-function startSession() {
+function startSession(side) {
   const q = [];
-  for (const c of dueConcepts().slice(0, 4)) { const r = reviewItem(c); if (r) q.push(r); }
-  const L = currentLevel();
+  for (const c of dueReviewable().slice(0, 4)) { const r = reviewItem(c); if (r) q.push(r); }
+  const L = side && side.side ? side : currentLevel();
   if (L) {
-    let i = S.pos[L.n] || 0, drills = 0;
+    let i = S.pos[L.n] || 0, drills = 0, labs = 0;
     while (i < L.steps.length) {
       const s = L.steps[i];
-      if (s.t === 'watch' && drills >= 4) break;
+      if ((s.t === 'watch' || s.t === 'read') && drills >= 4) break;
+      if ((s.t === 'lab' || s.ai) && labs >= 3) break;
+      if (s.t === 'lab' || s.ai) labs++;
       q.push(Object.assign({}, s, { level: L.n, idx: i }));
-      if (s.t !== 'watch') drills++;
+      if (s.t !== 'watch' && s.t !== 'read') drills++;
       i++;
     }
   }
   if (!q.length) { go('home'); return; }
   SESS = { q, i: 0, first: 0, done: 0, miss: {}, before: owned(), opened: null, level: L ? L.n : null };
   log('session', q.length);
+  VIEW = 'session'; render();
+}
+/* the hands-on tasks the learner skipped, as one session */
+function startLaterLabs() {
+  const q = S.laterLabs.map(([n, i]) => { const L = levelOf(n); return L && L.steps[i] ? Object.assign({}, L.steps[i], { level: n, idx: i, again: true }) : null; }).filter(Boolean).slice(0, 3);
+  if (!q.length) { S.laterLabs = []; save(); go('home'); return; }
+  SESS = { q, i: 0, first: 0, done: 0, miss: {}, before: owned(), opened: null, level: null };
   VIEW = 'session'; render();
 }
 function startTestOut(L) {
@@ -389,7 +433,7 @@ function advance() {
       }
     } else {
       S.pos[L.n] = Math.max(S.pos[L.n] || 0, s.idx + 1);
-      if (S.pos[L.n] >= L.steps.length && !S.done[L.n]) { S.done[L.n] = true; SESS.opened = (currentLevel() || {}).n || L.n + 1; }
+      if (S.pos[L.n] >= L.steps.length && !S.done[L.n]) { S.done[L.n] = true; SESS.opened = L.side ? null : (currentLevel() || {}).n || L.n + 1; SESS.finishedSide = L.side ? L.title : null; }
     }
     markDay(); save();
   }
@@ -402,6 +446,9 @@ function step(app) {
   if (s.t === 'watch') watchStep(app, s);
   else if (s.t === 'predict' || s.t === 'blank' || s.t === 'pick') predictStep(app, s);
   else if (s.t === 'order') orderStep(app, s);
+  else if (s.t === 'lab') labStep(app, s);
+  else if (s.t === 'see') seeStep(app, s);
+  else if (s.t === 'read') readStep(app, s);
   else codeStep(app, s);
 }
 
@@ -423,6 +470,8 @@ const WATCH = (() => {
   }
   function stop() {
     clearInterval(poll); poll = null; tick = null;
+    document.body.classList.remove('noscroll');
+    if (document.fullscreenElement && document.exitFullscreen) { try { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* not in full screen */ } }
     if (player) { try { player.destroy(); } catch (e) { /* already gone */ } player = null; }
   }
   /* tests call WATCH.onTime(seconds) because the preview pane cannot play YouTube */
@@ -437,7 +486,7 @@ const WATCH = (() => {
     mount(host, slot);
     player = new YT.Player(slot, {
       host: 'https://www.youtube-nocookie.com', videoId: vid,
-      playerVars: { start, end, rel: 0, playsinline: 1, modestbranding: 1 },
+      playerVars: { start, end, rel: 0, playsinline: 1, modestbranding: 1, fs: 0 },
       events: {
         onReady: e => { if (MUTE) e.target.mute(); },
         onStateChange: e => { if (e.data === 0) onTime(end); },
@@ -480,6 +529,9 @@ const HOWTO = {
   write: 'Type your code in the box, then press Run.',
   fix: 'Press Run to see what goes wrong. Then fix the code and run it again.',
   project: 'Build it one step at a time. Run it as often as you like.',
+  lab: 'Do this in any AI assistant, in another tab: for example ChatGPT, Claude or Gemini. Then bring the result back here.',
+  see: 'Tap through it. This is the idea from the lesson, made visible.',
+  ai: 'Have an AI write this. Paste its code in the box and press Run. The checks are real.',
 };
 function head(kind, sub, title, how, ...more) {
   return h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: kind }), sub ? '  ·  ' + sub : null),
@@ -527,10 +579,33 @@ function watchStep(app, s) {
   const stops = (s.stops || []).map(x => Object.assign({ done: false }, x));
   let asking = false, finished = false;
   const host = h('div', { class: 'video' });
-  const qbox = h('div');
-  const status = h('p', { class: 'small muted', text: mins + ' min' + (stops.length ? ', ' + stops.length + (stops.length === 1 ? ' quick question' : ' quick questions') : '') + '.  Practice starts when it ends.' });
+  const qbox = h('div', { class: 'qbox' });
+  /* Full screen is ours, not YouTube's: the whole stage goes full screen, so a pause question still shows over the video.
+     Phones that cannot put an element full screen get the same layout filling the page. */
+  const fsBtn = h('button', { class: 'quiet', type: 'button', text: 'Full screen', onclick: () => toggleFs() });
+  const exitBtn = h('button', { class: 'fs-exit', type: 'button', text: 'Exit full screen', onclick: () => toggleFs(false) });
+  const theater = h('div', { class: 'theater' }, host, qbox, exitBtn);
+  const isFs = () => document.fullscreenElement === theater || theater.classList.contains('fs');
+  const syncFs = () => { fsBtn.textContent = isFs() ? 'Exit full screen' : 'Full screen'; };
+  function toggleFs(want) {
+    const on = want == null ? !isFs() : want;
+    const fill = () => { theater.classList.add('fs'); document.body.classList.add('noscroll'); syncFs(); };
+    if (on) {
+      const req = theater.requestFullscreen || theater.webkitRequestFullscreen;
+      if (!req) fill();
+      else { try { const p = req.call(theater); if (p && p.catch) p.catch(fill); } catch (e) { fill(); } }
+    } else {
+      if (document.fullscreenElement && document.exitFullscreen) { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); }
+      theater.classList.remove('fs'); document.body.classList.remove('noscroll');
+    }
+    syncFs();
+  }
+  theater.addEventListener('fullscreenchange', syncFs);
+  watchStep.api = { fs: toggleFs, isFs };
+  const status = h('p', { class: 'small muted', text: mins + ' min' + (stops.length ? '  ·  ' + stops.length + (stops.length === 1 ? ' question' : ' questions') : '') });
   const finish = watched => {
     if (my !== RUN) return;
+    if (isFs()) toggleFs(false);
     if (watched) { S.watched[key] = true; delete S.skipped[key]; } else if (!S.watched[key]) S.skipped[key] = true;
     save(); log('watch', [key, watched]);
     if (s.again) { SESS.q.splice(SESS.i, 1); render(); } else advance();
@@ -550,8 +625,11 @@ function watchStep(app, s) {
     const a = ask(st.choices, st.answer, right => {
       st.done = true; keyHandler = null;
       log('stop', [key, st.at, right]);
-      mount(result, h('div', { class: 'verdict' + (right ? ' ok' : ''), style: 'margin-top:16px' }, h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), st.why)));
-      const cont = () => { if (my !== RUN) return; asking = false; mount(qbox); if (t < s.end - 1) WATCH.resume(); tick(t); };
+      let went = false;
+      const cont = () => { if (my !== RUN || went) return; went = true; clearAuto(); asking = false; mount(qbox); if (t < s.end - 1) WATCH.resume(); tick(t); };
+      /* the button sits in the card as well as in the bottom bar, because the bar is not visible in full screen */
+      mount(result, h('div', { class: 'verdict' + (right ? ' ok' : ''), style: 'margin-top:16px' }, h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), st.why)),
+        h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', type: 'button', onclick: cont, text: 'Keep watching' })));
       if (right) autoNext(cont, 2000, 'Keep watching'); else waitNext(cont, 'Keep watching');
     });
     a.el.classList.add('plain');
@@ -561,10 +639,10 @@ function watchStep(app, s) {
   }
   mount(app, h('div', { class: 'stack' },
     head('Lesson', teacher(v) + (v.year ? ', ' + v.year : ''), s.title, s.nocode ? 'Watch. The video stops now and then to ask you one quick question.' : HOWTO.watch),
-    host, qbox,
+    theater,
     s.note ? h('p', { class: 'muted', text: s.note }) : null,
     h('div', { class: 'row end' }, status,
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => finish(false), text: S.watched[key] ? 'Go to practice' : 'Skip to practice' })),
+      h('div', { class: 'row quiets' }, fsBtn, h('button', { class: 'quiet', type: 'button', onclick: () => finish(false), text: 'Skip' }))),
     s.nocode ? null : codeAlong()));
   WATCH.play(host, v.id, s.start, s.end, tick).catch(() => {
     if (my !== RUN) return;
@@ -610,10 +688,10 @@ function orderStep(app, s) {
   do { pool.sort(() => Math.random() - 0.5); } while (n > 1 && pool.every((v, i) => v === i));
   const ansEl = h('div', { class: 'lines' }), poolEl = h('div', { class: 'lines' }), verdict = h('div');
   const showBtn = h('button', { class: 'link', type: 'button', hidden: true, text: 'Show me the order', onclick: () => { showed = true; placed = s.lines.map((_, i) => i); pool = []; draw(); check(); } });
-  const line = (i, fn) => h('button', { class: 'line', type: 'button', disabled: passed || busy, onclick: fn }, h('pre', {}, paint(s.lines[i])));
+  const line = (i, fn) => h('button', { class: 'line' + (s.plain ? ' plain' : ''), type: 'button', disabled: passed || busy, onclick: fn }, h('pre', {}, s.plain ? s.lines[i] : paint(s.lines[i])));
   function draw() {
     mount(ansEl, placed.length ? placed.map((i, k) => line(i, () => { placed.splice(k, 1); pool.push(i); mount(verdict); draw(); }))
-      : h('p', { class: 'small muted slot', text: 'Your code builds here. Tap a line below.' }));
+      : h('p', { class: 'small muted slot', text: s.plain ? 'The order builds here. Tap a step below.' : 'Your code builds here. Tap a line below.' }));
     mount(poolEl, pool.map((i, k) => line(i, () => { pool.splice(k, 1); placed.push(i); draw(); if (!pool.length) check(); })));
   }
   async function check() {
@@ -621,7 +699,7 @@ function orderStep(app, s) {
     busy = true; draw();
     /* lines that are not Python (git commands) are checked against the one right order */
     const res = s.trials ? await PY.run({ code: placed.map(i => s.lines[i]).join('\n'), trials: s.trials })
-      : { ok: placed.every((v, i) => v === i), fail: { msg: 'Not the right order yet. Ask what has to exist before each step can work.' } };
+      : { ok: placed.every((v, i) => v === i), fail: { msg: s.plain ? 'Not the right order yet. Ask what has to happen before each step.' : 'Not the right order yet. Ask what has to exist before each step can work.' } };
     if (my !== RUN) return;
     busy = false;
     if (res.ok) {
@@ -643,11 +721,121 @@ function orderStep(app, s) {
   }
   draw();
   mount(app, h('div', { class: 'stack' },
-    head('Order', CONCEPTS[s.c] || s.c, s.title, HOWTO.order, h('p', { class: 'prompt', text: s.prompt })),
+    head('Order', CONCEPTS[s.c] || s.c, s.title, s.plain ? 'Tap the steps in the order they happen.' : HOWTO.order, h('p', { class: 'prompt', text: s.prompt })),
     h('div', { class: 'ed-like' }, ansEl),
-    h('div', {}, h('span', { class: 'tag', text: 'Lines to use' }), poolEl),
+    h('div', {}, h('span', { class: 'tag', text: s.plain ? 'Steps to place' : 'Lines to use' }), poolEl),
     verdict, showBtn));
   PY.warm();
+}
+
+/* --------------------------------------------------------------- read */
+/* A short written lesson, used where the official source is documentation and there is no video. */
+function readStep(app, s) {
+  const src = s.source;
+  mount(app, h('div', { class: 'stack' },
+    head('Read', src ? src.label.split(',')[0] : null, s.title, null),
+    h('div', { class: 'reading' }, s.body.map(p => h('p', { text: p }))),
+    src ? h('p', { class: 'small muted' }, 'Source: ', h('a', { class: 'link', href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.label })) : null));
+  waitNext(advance, 'Continue');
+}
+
+/* ---------------------------------------------------------------- see */
+/* A teaching visual the learner drives by tapping. Done once they have taken it to the end. */
+function seeStep(app, s) {
+  const my = RUN;
+  const host = h('div', { class: 'viz' }), out = h('div');
+  mount(app, h('div', { class: 'stack' },
+    head('See it', CONCEPTS[s.c] || s.c, s.title, HOWTO.see, s.intro ? h('p', { class: 'prompt', text: s.intro }) : null),
+    host, out));
+  VIZ[s.viz](host, () => {
+    if (my !== RUN) return;
+    rate(s.c, 3); SESS.done++; SESS.first++;
+    log('see', s.viz);
+    if (s.point) mount(out, h('div', { class: 'verdict ok' }, h('p', {}, h('b', { text: 'The point. ' }), s.point)));
+    waitNext(advance);
+  });
+}
+
+/* ---------------------------------------------------------------- lab */
+/* Hands on: the learner does something in a real AI assistant and brings the
+   result back. The app does not call an AI. The checks are simple and honest:
+   they confirm something was pasted and has the right shape, nothing more. */
+function labStep(app, s) {
+  const my = RUN;
+  const vals = {}; (s.fields || []).forEach(f => { vals[f.key] = ''; });
+  const boxes = s.pastes || [{ label: 'Paste the AI\'s reply here' }];
+  const pasted = boxes.map(() => '');
+  const wc = t => (t.trim().match(/\S+/g) || []).length;
+  const promptPre = h('pre', { class: 'code wrap' });
+  const checksHost = h('div', { class: 'stack-s' }), reflectHost = h('div', { class: 'stack-s' }), out = h('div');
+  let shown = false, finished = false;
+  const built = () => s.prompts ? '' : !s.fields ? s.prompt : s.prompt.replace(/\{(\w+)\}/g, (_, k) => vals[k].trim() || '(' + s.fields.find(f => f.key === k).label.toLowerCase() + ')');
+  const copyLabel = s.pastes && !s.pastes.length ? 'Copy brief' : 'Copy prompt';
+  const copy = h('button', { class: 'btn ghost', type: 'button', text: copyLabel, onclick: () => {
+    navigator.clipboard.writeText(built()).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = copyLabel; }, 1500); }, () => { copy.textContent = 'Select it and copy by hand'; });
+  } });
+  function results() {
+    const list = [];
+    if (s.fields) list.push([s.pastes && !s.pastes.length ? 'You wrote all three parts' : 'You filled in every answer', s.fields.every(f => wc(vals[f.key]) >= (f.min || 2))]);
+    for (const c of s.checks || []) {
+      const t = pasted[c.paste || 0], n = wc(t);
+      let ok = n > 0;
+      if (c.min) ok = ok && n >= c.min;
+      if (c.max) ok = ok && n <= c.max;
+      if (c.lines) ok = ok && t.split('\n').filter(l => l.trim()).length >= c.lines;
+      if (c.has) ok = ok && new RegExp(c.has, 'i').test(t);
+      list.push([c.label, ok]);
+    }
+    return list;
+  }
+  function finish(right, why) {
+    if (finished) return; finished = true;
+    S.laterLabs = S.laterLabs.filter(x => !(x[0] === s.level && x[1] === s.idx));
+    rate(s.c, right ? 3 : 2);
+    SESS.done++; if (right) SESS.first++; else SESS.miss[s.c] = (SESS.miss[s.c] || 0) + 1;
+    log('lab', [s.title, right]);
+    mount(out, h('div', { class: 'verdict' + (right ? ' ok' : '') }, h('p', {}, why)));
+    if (right) autoNext(advance, 3200); else waitNext(advance);
+  }
+  function reflect() {
+    const r = s.reflect;
+    if (!r) { finish(true, 'Done.'); return; }
+    const btns = r.choices.map((c, i) => h('button', { class: 'choice', type: 'button', onclick: () => {
+      btns.forEach(b => { b.disabled = true; });
+      const honest = r.answer < 0, right = honest || i === r.answer;
+      btns[honest ? i : r.answer].classList.add('right');
+      if (!right) btns[i].classList.add('wrong');
+      keyHandler = null;
+      finish(right, [h('b', { text: honest ? 'Noted. ' : right ? 'Correct. ' : 'Not this one. ' }), r.why]);
+    } }, h('span', { class: 'key', text: String(i + 1) }), h('pre', { text: c })));
+    keyHandler = e => { const n = Number(e.key); if (n >= 1 && n <= btns.length && !e.metaKey && !e.ctrlKey && !btns[0].disabled) btns[n - 1].click(); };
+    mount(reflectHost, h('h3', { text: r.q }), h('div', { class: 'choices plain' }, btns));
+  }
+  function update() {
+    promptPre.textContent = built();
+    const list = results(), left = list.filter(c => !c[1]).length;
+    mount(checksHost, h('ul', { class: 'checks' }, list.map(([t, ok]) => h('li', { class: ok ? 'ok' : null }, h('i', { text: ok ? '✓' : '' }), h('span', { text: t })))));
+    if (!left && !shown) { shown = true; reflect(); }
+  }
+  const skip = h('button', { class: 'link', type: 'button', text: 'I cannot use an AI right now. Skip this one.', onclick: () => {
+    if (finished) return; finished = true;
+    SESS.done++; SESS.miss[s.c] = (SESS.miss[s.c] || 0) + 1; log('lab-skip', s.title);
+    if (s.level != null && !S.laterLabs.some(x => x[0] === s.level && x[1] === s.idx)) S.laterLabs.push([s.level, s.idx]);
+    save(); advance();
+  } });
+  mount(app, h('div', { class: 'stack' },
+    head('Hands on', CONCEPTS[s.c] || s.c, s.title, s.pastes && !s.pastes.length ? null : HOWTO.lab, h('p', { class: 'prompt', text: s.task })),
+    s.fields ? h('div', { class: 'stack-s' }, s.fields.map(f => field(f.label, '', v => { vals[f.key] = v; update(); }, { hint: f.hint, area: f.area, rows: 3 }))) : null,
+    s.prompts ? s.prompts.map(([label, text]) => { const b = h('button', { class: 'btn ghost', type: 'button', text: 'Copy prompt', onclick: () => { navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy prompt'; }, 1500); }, () => { b.textContent = 'Select it and copy by hand'; }); } }); return h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: label }), h('pre', { class: 'code wrap', text }), h('div', { class: 'row' }, b)); })
+      : h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: s.pastes && !s.pastes.length ? 'Your brief' : 'The prompt to send' }), promptPre, h('div', { class: 'row' }, copy)),
+    boxes.map((b, i) => field(b.label, '', v => { pasted[i] = v; update(); }, { area: true, rows: 4 })),
+    checksHost, reflectHost, out, s.pastes && !s.pastes.length ? null : skip));
+  update();
+  labStep.api = { fill: (fieldVals, pastes) => {   /* for the test bot */
+    const inputs = [...app.querySelectorAll('.inp')];
+    const all = (s.fields || []).map(f => fieldVals[f.key]).concat(pastes);
+    inputs.forEach((el, i) => { el.value = all[i] || ''; el.dispatchEvent(new Event('input')); });
+  } };
 }
 
 /* --------------------------------------------------------- write / fix */
@@ -659,7 +847,11 @@ function describeCase(f) {
 }
 function codeStep(app, s) {
   const my = RUN;
-  const kind = s.testout ? 'Level test' : s.t === 'fix' ? 'Fix' : s.t === 'project' ? 'Project' : 'Write';
+  const kind = s.testout ? 'Level test' : s.ai ? 'Build with AI' : s.t === 'fix' ? 'Fix' : s.t === 'project' ? 'Project' : 'Write';
+  const aiBox = !s.aiPrompt ? null : (() => {
+    const copy = h('button', { class: 'btn ghost', type: 'button', text: 'Copy prompt', onclick: () => { navigator.clipboard.writeText(s.aiPrompt).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Select it and copy by hand'; }); } });
+    return h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: 'The prompt to send' }), h('pre', { class: 'code wrap', text: s.aiPrompt }), h('div', { class: 'row' }, copy));
+  })();
   let tries = 0, hints = 0, shown = false, coached = false, busy = false, passed = false;
   const outPre = h('pre', { text: '' });
   const verdict = h('div');
@@ -700,7 +892,7 @@ function codeStep(app, s) {
   async function run() {
     if (passed) { if (nextFn) nextFn(); return; }
     if (busy || my !== RUN) return;
-    const code = ed.get();
+    const code = s.ai ? ed.get().replace(/^\s*```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '') : ed.get();
     if (!code.trim()) { mount(verdict, h('div', { class: 'verdict' }, h('p', { text: 'Write your code in the box first.' }))); return; }
     busy = true; runBtn.disabled = true; runBtn.textContent = 'Running';
     const slow = setTimeout(() => { if (busy) outPre.textContent = 'Starting Python. The first run takes a few seconds.'; }, 400);
@@ -758,7 +950,8 @@ function codeStep(app, s) {
     else autoNext(advance, s.t === 'project' ? 2600 : 1800);
   }
   mount(app, h('div', { class: 'stack' },
-    head(kind, CONCEPTS[s.c] || s.c, s.title, s.testout ? null : s.runFirst ? HOWTO.fix : HOWTO[s.t], h('p', { class: 'prompt', text: s.prompt })),
+    head(kind, CONCEPTS[s.c] || s.c, s.title, s.testout ? null : s.ai ? HOWTO.ai : s.runFirst ? HOWTO.fix : HOWTO[s.t], h('p', { class: 'prompt', text: s.prompt })),
+    aiBox,
     ed.el,
     h('div', { class: 'row' }, resetBtn, h('span', { style: 'flex:1' }), hintBtn, runBtn),
     h('div', { class: 'out' }, h('span', { class: 'tag', text: 'Output' }), outPre),
@@ -775,23 +968,25 @@ function endScreen(app) {
   const nextDue = Math.min(...Object.values(S.cards).map(c => c.due));
   const inDays = Math.max(0, Math.round((nextDue - Date.now()) / 864e5));
   const opened = SESS.opened && levelOf(SESS.opened);
-  const L = currentLevel();
+  const here = levelOf(SESS.level);
+  const L = here && here.side ? here : currentLevel();
   const rows = [
     ['Steps finished', String(SESS.done)],
     ['Right on the first try', SESS.first + ' of ' + SESS.done],
-    ['Skills you can use', now + (now !== SESS.before ? '  (was ' + SESS.before + ')' : '')],
+    ['Skills practiced', now + (now !== SESS.before ? '  (was ' + SESS.before + ')' : '')],
   ];
   if (worst) rows.push(['Needs work', CONCEPTS[worst[0]] || worst[0]]);
   if (isFinite(nextDue)) rows.push(['Next review', inDays <= 0 ? 'later today' : inDays === 1 ? 'tomorrow' : 'in ' + inDays + ' days']);
   const more = L && (S.pos[L.n] || 0) < L.steps.length;
   mount(app, h('div', { class: 'stack' },
     h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Day ' + Math.max(1, dayCount()) })), h('h1', { text: 'Session complete' }),
+      SESS.finishedSide ? h('p', { class: 'lead', text: 'Short course finished: ' + SESS.finishedSide + '.' }) : null,
       opened ? h('p', { class: 'lead', text: built(opened) ? 'Level ' + opened.n + ' is open: ' + opened.title + '.' : 'Level ' + (opened.n - 1) + ' is done. Level ' + opened.n + ', ' + opened.title + ', is being written.' }) : null),
     h('section', { class: 'card' }, rows.map(([a, b]) => h('div', { class: 'stat' }, h('span', { class: 'muted', text: a }), h('b', { text: b })))),
     worst ? h('p', { class: 'muted', text: 'You missed ' + (CONCEPTS[worst[0]] || worst[0]) + ' ' + worst[1] + (worst[1] === 1 ? ' time' : ' times') + ' today. The app will bring it back until it is easy.' }) : null,
     h('div', { class: 'row replies' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => go('home'), text: 'Done for today' }),
-      more ? h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: 'Keep going' }) : null)));
+      more ? h('button', { class: 'btn', type: 'button', onclick: () => startSession(L), text: 'Keep going' }) : null)));
 }
 
 /* ---------------------------------------------------------------- map */
@@ -804,17 +999,25 @@ function map(app) {
   } });
   mount(app, h('div', { class: 'stack' },
     h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Map' })), h('h1', { text: 'The road' }), h('p', { class: 'lead', text: 'From what AI is, to prompting it well, to reading its code, to building with AI coding tools. A level opens when you finish the one before it.' })),
-    h('div', { class: 'stack-s' }, LEVELS.map(L => {
-      const v = VIDEOS[L.video], v2 = L.video2 && VIDEOS[L.video2];
+    h('div', { class: 'stack-s' }, MAIN().map(L => {
       const done = !!S.done[L.n], isCur = cur && cur.n === L.n, open = isOpen(L) && built(L);
       const state = done ? 'Done' : isCur ? 'You are here' : !built(L) ? 'Being written' : 'Locked';
       return h('section', { class: 'card stack-s' + (done || isCur ? '' : ' locked') },
         h('div', { class: 'row end' }, h('span', { class: 'tag', text: 'Level ' + L.n }), h('span', { class: 'tag' + (done || isCur ? ' on' : ''), text: state })),
         h('h3', { text: L.title }),
         h('p', { class: 'small', text: L.goal }),
-        h('p', { class: 'small muted', text: 'Lesson: ' + teacher(v) + (v2 ? ' and ' + teacher(v2) : '') + '.  ' + outcome(L) }),
+        h('p', { class: 'small muted', text: lessonLine(L) + '  ' + outcome(L) }),
         isCur ? h('div', {}, h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: (S.pos[L.n] || 0) ? 'Continue' : 'Begin' })) : null,
         done && open ? null : null);
+    })),
+    LEVELS.some(L => L.side) ? h('div', {}, h('h2', { text: 'Short courses' }), h('p', { class: 'lead', text: 'Optional, and open at any time. Each one covers a single tool.' })) : null,
+    h('div', { class: 'stack-s' }, LEVELS.filter(L => L.side).map(L => {
+      const done = !!S.done[L.n], at = S.pos[L.n] || 0;
+      return h('section', { class: 'card stack-s' },
+        h('div', { class: 'row end' }, h('span', { class: 'tag', text: 'Short course' }), h('span', { class: 'tag' + (done ? ' on' : ''), text: done ? 'Done' : at ? 'In progress' : L.steps.length + ' steps' })),
+        h('h3', { text: L.title }), h('p', { class: 'small', text: L.goal }),
+        h('p', { class: 'small muted', text: lessonLine(L) + '  ' + outcome(L) }),
+        done ? null : h('div', {}, h('button', { class: 'btn' + (at ? '' : ' ghost'), type: 'button', onclick: () => startSession(L), text: at ? 'Continue' : 'Start' })));
     })),
     reset));
 }
@@ -824,7 +1027,10 @@ function portfolio(app) {
   const items = S.portfolio.slice().sort((a, b) => a.level - b.level);
   const file = p => p.title.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '.py';
   mount(app, h('div', { class: 'stack' },
-    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your work' })), h('h1', { text: 'Portfolio' }), h('p', { class: 'lead', text: 'Code you wrote that works. The last level puts these on GitHub, where employers look.' })),
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your work' })), h('h1', { text: 'Portfolio' }), h('p', { class: 'lead', text: 'Proof of what you can do: a company you made, and the code you wrote in the course.' })),
+    studioCards(),
+    certCards(),
+    h('div', {}, h('h2', { text: 'Course projects' }), h('p', { class: 'lead', text: 'Code you wrote that works. The last level teaches the Git basics you need to put these on GitHub.' })),
     items.length ? items.map(p => {
       const copy = h('button', { class: 'btn ghost', type: 'button', text: 'Copy', onclick: () => { navigator.clipboard.writeText(p.code).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }); } });
       return h('section', { class: 'card stack-s' },
@@ -832,17 +1038,55 @@ function portfolio(app) {
         h('h3', { text: p.title }), codeBlock(p.code),
         h('div', { class: 'row' },
           h('a', { class: 'btn ghost', style: 'text-decoration:none', download: file(p), href: URL.createObjectURL(new Blob([p.code + '\n'], { type: 'text/x-python' })), text: 'Download ' + file(p) }), copy));
-    }) : h('section', { class: 'card locked' }, h('p', { class: 'muted', text: 'Your projects land here. The first one is a business card, in your first code level.' }))));
+    }) : h('section', { class: 'card locked' }, h('p', { class: 'muted', text: 'Your course projects land here. The first one is a business card, in your first code level.' }))));
 }
 
-window.CL = { get S() { return S; }, get SESS() { return SESS; }, go, startSession, PY, codeStep, save, levelOf };
+window.CL = { get S() { return S; }, get SESS() { return SESS; }, go, startSession, get LEVELS() { return LEVELS; }, fresh: () => { S = blank(); SESS = null; }, due: () => dueReviewable(), PY, codeStep, save, levelOf };
 if (DEMO) {
-  S = Object.assign(blank(), { pos: DEMO === 'code' ? { 6: 8 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true } : { 1: true, 2: true }, days: [dayKey()] });
+  S = Object.assign(blank(), { pos: DEMO === 'code' ? { 8: 2 } : DEMO === 'lab' ? { 4: 1 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true } : DEMO === 'lab' ? { 1: true, 2: true, 3: true } : { 1: true, 2: true }, days: [dayKey()] });
   S.cards = { genai: FSRS.rate(null, 3), limits: FSRS.rate(null, 3), fourd: FSRS.rate(null, 3) };
+  if (DEMO.indexOf('watch') === 0) { S.pos = {}; S.done = {}; S.cards = {}; }
 }
 render();
-if (DEMO && DEMO !== 'home') {
+if (DEMO && DEMO.indexOf('studio-') === 0) {
+  const b = { what: 'We fix cracked phone screens in under an hour', who: 'Students and busy parents', feel: 'fast, friendly, honest', name: 'Glassback', tagline: 'Your screen, fixed in an hour', color: '#0a6cff', color2: '#101820' };
+  S.studio = { brand: b, video: { link: '', scenes: [
+    'Ever dropped your phone and watched the screen shatter right before a big day at school or at work?',
+    'A cracked screen usually means days without your phone, a long wait at a busy store, and a price nobody tells you up front.',
+    'Glassback fixes cracked screens in under one hour, with one clear price that you see before we start any work at all.',
+    'Book a time online. Bring your phone in. Have a coffee nearby. Pick it up fixed, tested and cleaned, with a ninety day promise.',
+    'Go to our site today, book your one hour repair, and get your phone back before lunch. Glassback has your back.'] } };
+  if (DEMO === 'studio-list') go('portfolio'); else openStudio(DEMO.slice(7));
+} else if (DEMO === 'side') {
+  /* a short course, opened at step &at=N, for design review */
+  /* now the level "An agent on the job", on the main road */
+  const L = LEVELS.find(v => v.docs);
+  for (const x of MAIN()) if (x.n < L.n) S.done[x.n] = true;
+  S.pos[L.n] = Number(new URLSearchParams(location.search).get('at')) || 0;
+  startSession();
+} else if (DEMO === 'map') {
+  go('map');
+} else if (DEMO === 'certs') {
+  for (let n = 1; n <= 7; n++) S.done[n] = true;
+  go('portfolio');
+  const sec = [...document.querySelectorAll('h2')].find(x => x.textContent === 'Official badges and certificates');
+  if (sec) { const top = sec.getBoundingClientRect().top + window.scrollY - 90; document.documentElement.style.scrollBehavior = 'auto'; window.scrollTo(0, top); }
+} else if (DEMO && DEMO.indexOf('see-') === 0) {
+  /* a teaching visual on its own, for design review */
+  const found = LEVELS.map(L => L.steps.map((s, i) => [L, s, i])).flat().find(x => x[1].t === 'see' && x[1].viz === DEMO.slice(4));
+  if (found) { SESS = { q: [Object.assign({}, found[1], { level: found[0].n, idx: found[2] })], i: 0, first: 0, done: 0, miss: {}, before: 0, opened: null, level: found[0].n }; VIEW = 'session'; render(); }
+  /* &taps=N plays the visual forward N taps, so a still picture shows it mid-way */
+  let taps = Number(new URLSearchParams(location.search).get('taps')) || 0, k = 0;
+  const timer = setInterval(() => {
+    if (k >= taps) { clearInterval(timer); return; }
+    const go = document.querySelectorAll('.viz [data-go]');
+    if (go.length) go[Math.min(k, go.length - 1)].click();
+    k++;
+  }, 750);
+} else if (DEMO && DEMO !== 'home') {
   startSession();
   if (DEMO === 'wrong') document.querySelector('.choice:not([data-right])').click();
+  if (DEMO === 'watchfs') { watchStep.api.fs(true); setTimeout(() => { document.querySelector('.theater').classList.add('fs'); WATCH.onTime(63); }, 1500); }
+  if (DEMO === 'watchq') setTimeout(() => WATCH.onTime(63), 1500);
   if (DEMO === 'code' && codeStep.api) codeStep.api.ed.set('full_name = "John Smith"\nage = 20\n');
 }
