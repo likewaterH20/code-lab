@@ -37,7 +37,7 @@ const KEY = 'cl2.state';
 const blank = () => ({ v: 1, pos: {}, done: {}, cards: {}, stats: {}, portfolio: [], days: [], lastRev: {}, watched: {}, skipped: {}, studio: {}, certs: {}, laterLabs: [] });
 let S = blank();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* start fresh */ }
-function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked */ } }
+function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked */ } if (typeof SYNC !== 'undefined') SYNC.saved(); }
 function log(ph, d) {
   try {
     const L = JSON.parse(localStorage.getItem('cl1.log') || '[]');
@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611291549');
+    worker = new Worker('py-worker.js?v=202611291824');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -301,6 +301,7 @@ function render() {
   else if (VIEW === 'studio') studioView(app);
   else if (VIEW === 'end') endScreen(app);
   else if (VIEW === 'intro') introView(app);
+  else if (VIEW === 'sync') syncView(app);
   else step(app);
   window.scrollTo(0, 0);
 }
@@ -335,7 +336,68 @@ function introView(app) {
     h('div', { class: 'video introvideo' }, v, play),
     h('div', { class: 'row end' },
       fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : h('span'),
-      btn)));
+      btn),
+    fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Sign in.' }) : null));
+}
+
+/* ------------------------------------------------------------ devices */
+/* his words, 2026-11-29: "we have to make it as easy as just choosing your name ... to sync your progress
+   from mobile to desktop". Name + 4-digit PIN, no email. See sync.js. */
+let SYNCMSG = '';
+function ago(t) {
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 10 ? 'just now' : s < 60 ? s + ' seconds ago' : s < 3600 ? Math.round(s / 60) + (s < 120 ? ' minute ago' : ' minutes ago') : 'over an hour ago';
+}
+function syncView(app) {
+  const st = SYNC.status();
+  SYNC.onChange = () => { if (VIEW === 'sync') render(); };
+  const note = SYNCMSG; SYNCMSG = '';
+  if (!st.on) {
+    const name = h('input', { class: 'field', type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '24', placeholder: 'your name, for example maya_r', 'aria-label': 'Your name' });
+    const pin = h('input', { class: 'field pin', type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', placeholder: '4 numbers', 'aria-label': 'Your 4-digit PIN' });
+    pin.addEventListener('input', () => { pin.value = pin.value.replace(/\D/g, '').slice(0, 4); });
+    const msg = h('p', { class: 'small', role: 'status', text: note || st.lastErr || '' });
+    const busy = on => { save.disabled = on; signin.disabled = on; };
+    const done = r => { SYNCMSG = r.merged ? 'Signed in. Progress from this device and your name are now combined.' : 'Signed in. Your progress is on this device now.'; render(); };
+    const save = h('button', { class: 'btn', type: 'button', text: 'Save my progress', onclick: async () => {
+      busy(true); msg.textContent = 'Saving…';
+      const r = await SYNC.signup(name.value, pin.value);
+      busy(false);
+      if (r.ok) { SYNCMSG = 'Saved. Now sign in with this name and PIN on your other devices.'; render(); } else msg.textContent = r.msg;
+    } });
+    const signin = h('button', { class: 'btn ghost', type: 'button', text: 'Sign in', onclick: async () => {
+      busy(true); msg.textContent = 'Signing in…';
+      const r = await SYNC.login(name.value, pin.value);
+      busy(false);
+      if (r.ok) done(r); else msg.textContent = r.msg;
+    } });
+    for (const f of [name, pin]) f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); (f === name ? pin : signin).focus(); } });
+    mount(app, h('div', { class: 'stack' },
+      h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your devices' })),
+        h('h1', { text: 'Use Code Lab on your phone and your computer.' }),
+        h('p', { class: 'lead', text: 'Pick a name and a 4-digit PIN. Then sign in with them on any other device, and you pick up right where you left off. No email needed.' })),
+      h('section', { class: 'card stack-s signin' },
+        h('label', { class: 'small muted', text: 'Your name' }), name,
+        h('label', { class: 'small muted', text: 'Your PIN' }), pin,
+        h('div', { class: 'row', style: 'margin-top:8px' }, save, signin), msg,
+        h('p', { class: 'small muted', text: 'New here? Save my progress. Already saved on another device? Sign in.' })),
+      h('p', { class: 'small muted', text: 'Remember your PIN: there is no email to reset it. After 5 wrong PINs a name locks for a few minutes, so nobody can guess it. Your progress is kept on a small server under your name.' })));
+    name.focus({ preventScroll: true });
+    return;
+  }
+  const share = navigator.share ? h('button', { class: 'btn ghost', type: 'button', text: 'Send Code Lab to my phone', onclick: () => navigator.share({ title: 'Code Lab', url: location.origin + location.pathname }).catch(() => {}) }) : null;
+  const state = st.lastErr || (st.dirty ? 'Saving…' : st.lastOk ? 'Synced ' + ago(st.lastOk) + '.' : 'Synced.');
+  mount(app, h('div', { class: 'stack' },
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your devices' })),
+      h('h1', { text: 'Your progress follows you.' }),
+      h('p', { class: 'lead', text: 'On your phone or another computer, open Code Lab, tap "Use Code Lab on your phone and computer" and sign in with your name and PIN.' })),
+    note ? h('p', { class: 'small', role: 'status', style: 'color:var(--accent)', text: note }) : null,
+    h('section', { class: 'card stack-s' },
+      h('div', { class: 'kicker' }, h('b', { text: 'Signed in as' })),
+      h('div', { class: 'synccode', text: st.name }),
+      h('p', { class: 'small muted', role: 'status', text: state }),
+      share ? h('div', { class: 'row' }, share) : null),
+    h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and on your other devices.')) { SYNC.signOut(); render(); } } })));
 }
 
 /* --------------------------------------------------------------- home */
@@ -384,7 +446,10 @@ function home(app) {
   if (S.portfolio.length) {
     kids.push(h('button', { class: 'link', type: 'button', onclick: () => go('portfolio'), text: S.portfolio.length + (S.portfolio.length === 1 ? ' project' : ' projects') + ' in your portfolio' }));
   }
-  kids.push(h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: S.intro ? 'Watch the intro again' : 'Watch the one-minute intro' }));
+  const sy = typeof SYNC !== 'undefined' ? SYNC.status() : { on: false };
+  kids.push(h('div', { class: 'row end sideline' },
+    h('button', { class: 'quiet', type: 'button', onclick: () => go('sync'), text: sy.on ? 'Signed in as ' + sy.name : 'Use Code Lab on your phone and computer' }),
+    h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: S.intro ? 'Watch the intro again' : 'Watch the one-minute intro' })));
   mount(app, h('div', { class: 'stack' }, kids));
   PY.warm();
 }
@@ -1083,7 +1148,11 @@ if (DEMO) {
 }
 /* first visit: the intro comes before anything else */
 if (!DEMO && !S.intro && isNew() && !new URLSearchParams(location.search).has('sim')) VIEW = 'intro';
+if (DEMO === 'sync') VIEW = 'sync';
 render();
+if (typeof SYNC !== 'undefined') SYNC.boot((kind, r) => {
+  if (kind === 'pulled' && VIEW !== 'session' && VIEW !== 'end' && VIEW !== 'studio') { if (VIEW === 'intro' && !isNew()) go('home'); else render(); }
+});
 if (DEMO && DEMO.indexOf('studio-') === 0) {
   const b = { what: 'We fix cracked phone screens in under an hour', who: 'Students and busy parents', feel: 'fast, friendly, honest', name: 'Glassback', tagline: 'Your screen, fixed in an hour', color: '#0a6cff', color2: '#101820' };
   S.studio = { brand: b, video: { link: '', scenes: [
@@ -1119,7 +1188,7 @@ if (DEMO && DEMO.indexOf('studio-') === 0) {
     if (go.length) go[Math.min(k, go.length - 1)].click();
     k++;
   }, 750);
-} else if (DEMO && DEMO !== 'home' && DEMO !== 'intro') {
+} else if (DEMO && DEMO !== 'home' && DEMO !== 'intro' && DEMO !== 'sync') {
   startSession();
   if (DEMO === 'wrong') document.querySelector('.choice:not([data-right])').click();
   if (DEMO === 'watchfs') { watchStep.api.fs(true); setTimeout(() => { document.querySelector('.theater').classList.add('fs'); WATCH.onTime(63); }, 1500); }
