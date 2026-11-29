@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611291547');
+    worker = new Worker('py-worker.js?v=202611291549');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
