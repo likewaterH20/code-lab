@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611301816');
+    worker = new Worker('py-worker.js?v=202611301818');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -714,10 +714,13 @@ function gloss(text) {
     const def = h('span', { class: 'termdef', hidden: true, role: 'note' }, h('b', { text: g.word + ': ' }), g.mean);
     const btn = h('button', { class: 'term', type: 'button', 'aria-expanded': 'false', title: 'What does this mean?', onclick: e => {
       e.stopPropagation();
-      const open = def.hidden; def.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      const open = def.hidden;
+      /* open it below the whole sentence, so the sentence is never split in two */
+      if (open) { const host = btn.closest('p, h3, li, dd') || btn.parentElement; if (def.previousElementSibling !== host) host.after(def); }
+      def.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) { learnWord(g.word); holdAuto(); }
     } }, m[0]);
-    out.push(btn, def);
+    out.push(btn);
     last = m.index + m[0].length;
   }
   out.push(text.slice(last));
