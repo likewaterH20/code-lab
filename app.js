@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611301738');
+    worker = new Worker('py-worker.js?v=202611301816');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -269,6 +269,12 @@ function autoNext(fn, ms = 1600, label = 'Next') {
   nextFn = go;
   autoTimer = setTimeout(go, ms);
 }
+/* someone stopped to read (opened a word): keep the Next button, drop the countdown */
+function holdAuto() {
+  if (!autoTimer || !nextFn) return;
+  clearTimeout(autoTimer); autoTimer = null;
+  if (VIEW === 'session' && SESS && SESS.q[SESS.i]) bar(nextButton('Next', nextFn, 0));
+}
 function waitNext(fn, label = 'Next') {
   clearTimeout(autoTimer); autoTimer = null;
   const go = () => { clearAuto(); fn(); };
@@ -295,6 +301,7 @@ function render() {
   if (inSession) $('prog').firstElementChild.style.width = Math.round(100 * SESS.i / SESS.q.length) + '%';
   idleBar();   /* before the screen draws, so a screen can put its own button in the bar */
   const app = $('app');
+  GL_SEEN = new Set(); GL_COUNT = 0;   /* words are marked once per screen */
   if (VIEW !== 'sync') SYNCMSG = '';   /* a You-tab message lasts until you leave the tab */
   if (VIEW === 'home') home(app);
   else if (VIEW === 'map') map(app);
@@ -442,7 +449,7 @@ function home(app) {
       h('span', { class: 'bignum', 'aria-hidden': 'true', text: String(L.n).padStart(2, '0') }),
       h('div', { class: 'kicker' }, h('b', { text: 'Level ' + L.n }), ' of ' + MAIN().length),
       h('h2', { text: L.title }),
-      h('p', { class: 'muted', text: L.goal }),
+      h('p', { class: 'muted' }, gloss(L.goal)),
       h('p', { class: 'small muted', text: lessonLine(L) + '  ' + outcome(L) }),
       h('div', { class: 'meter', style: 'margin-top:20px' }, h('i', { style: 'width:' + Math.round(100 * at / total) + '%' })),
       h('div', { class: 'row end', style: 'margin-top:20px' },
@@ -675,6 +682,48 @@ function head(kind, sub, title, how, ...more) {
     h('h2', { text: title }), more, how ? h('p', { class: 'how', text: how }) : null);
 }
 
+/* ------------------------------------------------------------ words */
+/* His words (2026-11-30): "make the vocabulary digestible", "easy reading but effective in learning it".
+   The real word stays, with a dotted line under it; one tap opens its plain meaning right there. Only the first time a
+   word shows on a screen, at most 3 per screen, and once a learner has opened a word it is not marked again
+   (it stays in the Words list on the Map). Never in a question: that would give the answer away. Only in explanations,
+   instructions and reading text. GLOSSARY lives in course.js. */
+const GL = GLOSSARY.map(([pat, word, mean]) => ({ word, mean, re: new RegExp('^(?:' + pat + ')$', /^[A-Z]/.test(pat) ? '' : 'i') }));
+const GL_ANY = new RegExp('\\b(' + GLOSSARY.map(g => g[0]).join('|') + ')\\b', 'gi');
+let GL_SEEN = new Set(), GL_COUNT = 0;
+const knownWords = () => { try { return JSON.parse(localStorage.getItem('cl2.words') || '{}'); } catch (e) { return {}; } };
+function learnWord(w) { try { const k = knownWords(); k[w] = Date.now(); localStorage.setItem('cl2.words', JSON.stringify(k)); } catch (e) { /* ignore */ } }
+/* the Words list on the Map: every word the course uses, with its plain meaning. Words you opened are marked. */
+function wordsList() {
+  const known = knownWords();
+  return h('details', { class: 'words' },
+    h('summary', {}, h('span', { text: 'Words' }), h('span', { class: 'small muted', text: GL.length + ' words, ' + GL.filter(g => known[g.word]).length + ' opened' })),
+    h('dl', {}, GL.slice().sort((a, b) => a.word.localeCompare(b.word)).map(g => [h('dt', { text: g.word + (known[g.word] ? '' : '') }), h('dd', { text: g.mean })])));
+}
+function gloss(text) {
+  if (typeof text !== 'string' || !text) return text;
+  const known = knownWords(), out = [];
+  let last = 0, m;
+  GL_ANY.lastIndex = 0;
+  while ((m = GL_ANY.exec(text))) {
+    const g = GL.find(x => x.re.test(m[0]));
+    if (!g || GL_SEEN.has(g.word) || known[g.word] || GL_COUNT >= 3) continue;
+    if (text[m.index + m[0].length] === ':') continue;   /* the sentence defines it itself, as in "Delegation: ..." */
+    GL_SEEN.add(g.word); GL_COUNT++;
+    out.push(text.slice(last, m.index));
+    const def = h('span', { class: 'termdef', hidden: true, role: 'note' }, h('b', { text: g.word + ': ' }), g.mean);
+    const btn = h('button', { class: 'term', type: 'button', 'aria-expanded': 'false', title: 'What does this mean?', onclick: e => {
+      e.stopPropagation();
+      const open = def.hidden; def.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) { learnWord(g.word); holdAuto(); }
+    } }, m[0]);
+    out.push(btn, def);
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
 /* a box to type along with the teacher. input() asks for real, by running again with each answer */
 function codeAlong() {
   const my = RUN;
@@ -766,7 +815,7 @@ function watchStep(app, s) {
       let went = false;
       const cont = () => { if (my !== RUN || went) return; went = true; clearAuto(); asking = false; mount(qbox); if (t < s.end - 1) WATCH.resume(); tick(t); };
       /* the button sits in the card as well as in the bottom bar, because the bar is not visible in full screen */
-      mount(result, h('div', { class: 'verdict' + (right ? ' ok' : ''), style: 'margin-top:16px' }, h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), st.why)),
+      mount(result, h('div', { class: 'verdict' + (right ? ' ok' : ''), style: 'margin-top:16px' }, h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), gloss(st.why))),
         h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn', type: 'button', onclick: cont, text: 'Keep watching' })));
       if (right) autoNext(cont, 2000, 'Keep watching'); else waitNext(cont, 'Keep watching');
     });
@@ -778,7 +827,7 @@ function watchStep(app, s) {
   mount(app, h('div', { class: 'stack' },
     head('Lesson', teacher(v) + (v.year ? ', ' + v.year : ''), s.title, s.nocode ? 'Watch. The video stops now and then to ask you one quick question.' : HOWTO.watch),
     theater,
-    s.note ? h('p', { class: 'muted', text: s.note }) : null,
+    s.note ? h('p', { class: 'muted' }, gloss(s.note)) : null,
     h('div', { class: 'row end' }, status,
       h('div', { class: 'row quiets' }, speedBtn, fsBtn, h('button', { class: 'quiet', type: 'button', onclick: () => finish(false), text: 'Skip' }))),
     s.nocode ? null : codeAlong()));
@@ -807,7 +856,7 @@ function predictStep(app, s) {
     SESS.done++; if (right) SESS.first++; else SESS.miss[s.c] = (SESS.miss[s.c] || 0) + 1;
     log(s.t, [s.c, right]);
     mount(why, h('div', { class: 'verdict' + (right ? ' ok' : '') },
-      h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), s.why),
+      h('p', {}, h('b', { text: right ? 'Correct. ' : 'Not this one. ' }), gloss(s.why)),
       right ? null : h('p', { class: 'small muted', style: 'margin-top:8px', text: 'This comes back in your next session.' })));
     if (right) autoNext(advance, 1800); else waitNext(advance);
   }, s.keep || s.t === 'predict' || s.t === 'blank' ? !!s.keep : false);
@@ -859,7 +908,7 @@ function orderStep(app, s) {
   }
   draw();
   mount(app, h('div', { class: 'stack' },
-    head('Order', CONCEPTS[s.c] || s.c, s.title, s.plain ? 'Tap the steps in the order they happen.' : HOWTO.order, h('p', { class: 'prompt', text: s.prompt })),
+    head('Order', CONCEPTS[s.c] || s.c, s.title, s.plain ? 'Tap the steps in the order they happen.' : HOWTO.order, h('p', { class: 'prompt' }, gloss(s.prompt))),
     h('div', { class: 'ed-like' }, ansEl),
     h('div', {}, h('span', { class: 'tag', text: s.plain ? 'Steps to place' : 'Lines to use' }), poolEl),
     verdict, showBtn));
@@ -872,7 +921,7 @@ function readStep(app, s) {
   const src = s.source;
   mount(app, h('div', { class: 'stack' },
     head('Read', src ? src.label.split(',')[0] : null, s.title, null),
-    h('div', { class: 'reading' }, s.body.map(p => h('p', { text: p }))),
+    h('div', { class: 'reading' }, s.body.map(p => h('p', {}, gloss(p)))),
     src ? h('p', { class: 'small muted' }, 'Source: ', h('a', { class: 'link', href: src.url, target: '_blank', rel: 'noopener noreferrer', text: src.label })) : null));
   waitNext(advance, 'Continue');
 }
@@ -883,13 +932,13 @@ function seeStep(app, s) {
   const my = RUN;
   const host = h('div', { class: 'viz' }), out = h('div');
   mount(app, h('div', { class: 'stack' },
-    head('See it', CONCEPTS[s.c] || s.c, s.title, HOWTO.see, s.intro ? h('p', { class: 'prompt', text: s.intro }) : null),
+    head('See it', CONCEPTS[s.c] || s.c, s.title, HOWTO.see, s.intro ? h('p', { class: 'prompt' }, gloss(s.intro)) : null),
     host, out));
   VIZ[s.viz](host, () => {
     if (my !== RUN) return;
     rate(s.c, 3); SESS.done++; SESS.first++;
     log('see', s.viz);
-    if (s.point) mount(out, h('div', { class: 'verdict ok' }, h('p', {}, h('b', { text: 'The point. ' }), s.point)));
+    if (s.point) mount(out, h('div', { class: 'verdict ok' }, h('p', {}, h('b', { text: 'The point. ' }), gloss(s.point))));
     waitNext(advance);
   });
 }
@@ -944,7 +993,7 @@ function labStep(app, s) {
       btns[honest ? i : r.answer].classList.add('right');
       if (!right) btns[i].classList.add('wrong');
       keyHandler = null;
-      finish(right, [h('b', { text: honest ? 'Noted. ' : right ? 'Correct. ' : 'Not this one. ' }), r.why]);
+      finish(right, [h('b', { text: honest ? 'Noted. ' : right ? 'Correct. ' : 'Not this one. ' }), gloss(r.why)]);
     } }, h('span', { class: 'key', text: String(i + 1) }), h('pre', { text: c })));
     keyHandler = e => { const n = Number(e.key); if (n >= 1 && n <= btns.length && !e.metaKey && !e.ctrlKey && !btns[0].disabled) btns[n - 1].click(); };
     mount(reflectHost, h('h3', { text: r.q }), h('div', { class: 'choices plain' }, btns));
@@ -962,7 +1011,7 @@ function labStep(app, s) {
     save(); advance();
   } });
   mount(app, h('div', { class: 'stack' },
-    head('Hands on', CONCEPTS[s.c] || s.c, s.title, s.pastes && !s.pastes.length ? null : HOWTO.lab, h('p', { class: 'prompt', text: s.task })),
+    head('Hands on', CONCEPTS[s.c] || s.c, s.title, s.pastes && !s.pastes.length ? null : HOWTO.lab, h('p', { class: 'prompt' }, gloss(s.task))),
     s.fields ? h('div', { class: 'stack-s' }, s.fields.map(f => field(f.label, '', v => { vals[f.key] = v; update(); }, { hint: f.hint, area: f.area, rows: 3 }))) : null,
     s.prompts ? s.prompts.map(([label, text]) => { const b = h('button', { class: 'btn ghost', type: 'button', text: 'Copy prompt', onclick: () => { navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy prompt'; }, 1500); }, () => { b.textContent = 'Select it and copy by hand'; }); } }); return h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: label }), h('pre', { class: 'code wrap', text }), h('div', { class: 'row' }, b)); })
       : h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: s.pastes && !s.pastes.length ? 'Your brief' : 'The prompt to send' }), promptPre, h('div', { class: 'row' }, copy)),
@@ -1088,7 +1137,7 @@ function codeStep(app, s) {
     else autoNext(advance, s.t === 'project' ? 2600 : 1800);
   }
   mount(app, h('div', { class: 'stack' },
-    head(kind, CONCEPTS[s.c] || s.c, s.title, s.testout ? null : s.ai ? HOWTO.ai : s.runFirst ? HOWTO.fix : HOWTO[s.t], h('p', { class: 'prompt', text: s.prompt })),
+    head(kind, CONCEPTS[s.c] || s.c, s.title, s.testout ? null : s.ai ? HOWTO.ai : s.runFirst ? HOWTO.fix : HOWTO[s.t], h('p', { class: 'prompt' }, gloss(s.prompt))),
     aiBox,
     ed.el,
     h('div', { class: 'row' }, resetBtn, h('span', { style: 'flex:1' }), hintBtn, runBtn),
@@ -1148,6 +1197,7 @@ function map(app) {
         isCur ? h('div', {}, h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: (S.pos[L.n] || 0) ? 'Continue' : 'Begin' })) : null,
         done && open ? null : null);
     })),
+    wordsList(),
     LEVELS.some(L => L.side) ? h('div', {}, h('h2', { text: 'Short courses' }), h('p', { class: 'lead', text: 'Optional, and open at any time. Each one covers a single tool.' })) : null,
     h('div', { class: 'stack-s' }, LEVELS.filter(L => L.side).map(L => {
       const done = !!S.done[L.n], at = S.pos[L.n] || 0;

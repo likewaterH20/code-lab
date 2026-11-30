@@ -157,6 +157,20 @@ pre, code, textarea { font-family: var(--mono); font-variant-ligatures: none; }
 /* four tabs on a phone: tighter tabs so the name never wraps */
 @media (max-width: 420px) { .nav button { padding: var(--s) calc(var(--s) * .9); font-size: 14.5px; } }
 @media (max-width: 350px) { .nav button { padding: var(--s) calc(var(--s) * .55); font-size: 14px; } }
+/* words: a dotted line under a word, one tap opens its plain meaning right under it */
+.term { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; letter-spacing: inherit; cursor: help;
+  text-decoration: underline dotted; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.term[aria-expanded="true"] { color: var(--accent); }
+.termdef { display: block; margin: 8px 0 10px; padding: 10px 14px; border-left: 2px solid var(--accent); background: var(--tint, rgba(0,168,162,.08));
+  font: 400 15px/1.5 var(--sans); color: var(--text); letter-spacing: 0; text-transform: none; border-radius: 0 6px 6px 0; }
+.termdef[hidden] { display: none; }
+.termdef b { font-weight: 600; }
+.words { border-top: 1px solid var(--line); padding-top: 14px; }
+.words summary { display: flex; justify-content: space-between; align-items: baseline; cursor: pointer; font: 400 22px var(--serif); list-style: none; }
+.words summary::-webkit-details-marker { display: none; }
+.words dl { display: grid; gap: 4px 0; margin: 14px 0 0; }
+.words dt { font-weight: 600; margin-top: 10px; }
+.words dd { margin: 0; color: var(--muted); }
 .namelist { display: grid; border-top: 1px solid var(--line); }
 .namerow { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); padding: 16px 2px; min-height: 56px; font: 400 22px/1.2 var(--serif); text-align: left; transition: color .15s; }
 .namerow:hover, .namerow.on { color: var(--accent); }
@@ -504,12 +518,12 @@ body.noscroll { overflow: hidden; }
 </header>
 <main id="app"></main>
 <div id="auto"></div>
-<script src="srs.js?v=202611301738"></script>
-<script src="course.js?v=202611301738"></script>
-<script src="visuals.js?v=202611301738"></script>
-<script src="studio.js?v=202611301738"></script>
-<script src="sync.js?v=202611301738"></script>
-<script src="app.js?v=202611301738"></script>
+<script src="srs.js?v=202611301816"></script>
+<script src="course.js?v=202611301816"></script>
+<script src="visuals.js?v=202611301816"></script>
+<script src="studio.js?v=202611301816"></script>
+<script src="sync.js?v=202611301816"></script>
+<script src="app.js?v=202611301816"></script>
 <script>if (new URLSearchParams(location.search).has("sim")) { var s = document.createElement("script"); s.src = "sim.js"; document.body.appendChild(s); }</script>
 </body>
 </html>
