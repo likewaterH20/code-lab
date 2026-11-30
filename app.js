@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611291824');
+    worker = new Worker('py-worker.js?v=202611291933');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -289,7 +289,7 @@ function render() {
   const inSession = VIEW === 'session';
   const nav = $('nav');
   if (inSession) mount(nav, h('button', { type: 'button', onclick: () => go('home'), text: 'Exit' }));
-  else mount(nav, [['home', 'Learn'], ['map', 'Map'], ['portfolio', 'Portfolio']].map(([v, label]) =>
+  else mount(nav, [['home', 'Learn'], ['map', 'Map'], ['portfolio', 'Portfolio'], ['sync', 'You']].map(([v, label]) =>
     h('button', { type: 'button', 'aria-current': VIEW === v || (v === 'home' && VIEW === 'end') || (v === 'portfolio' && VIEW === 'studio') ? 'page' : null, onclick: () => go(v), text: label })));
   $('prog').hidden = !inSession;
   if (inSession) $('prog').firstElementChild.style.width = Math.round(100 * SESS.i / SESS.q.length) + '%';
@@ -337,67 +337,131 @@ function introView(app) {
     h('div', { class: 'row end' },
       fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : h('span'),
       btn),
-    fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Sign in.' }) : null));
+    fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Tap your name.' }) : null));
 }
 
 /* ------------------------------------------------------------ devices */
-/* his words, 2026-11-29: "we have to make it as easy as just choosing your name ... to sync your progress
-   from mobile to desktop". Name + 4-digit PIN, no email. See sync.js. */
-let SYNCMSG = '';
+/* his words, 2026-11-29: "we have to make it as easy as just choosing your name ... to sync your progress from mobile
+   to desktop", then "if your signed in once you just have to find your name on the app site and click and it brings
+   your to your progress", "always add me Rafael P", and "when you log into your account we need a % progress bar
+   displayed so you know how much you have to go". The You tab: tap your name; a PIN only on a new device. See sync.js. */
+let SYNCMSG = '', NAMES = null, PICKED = null, ADDING = false;
 function ago(t) {
   const s = Math.round((Date.now() - t) / 1000);
   return s < 10 ? 'just now' : s < 60 ? s + ' seconds ago' : s < 3600 ? Math.round(s / 60) + (s < 120 ? ' minute ago' : ' minutes ago') : 'over an hour ago';
+}
+/* share of the whole course done, counted in steps */
+function coursePct() {
+  const ls = MAIN().filter(built);
+  const total = ls.reduce((n, L) => n + L.steps.length, 0);
+  const done = ls.reduce((n, L) => n + (S.done[L.n] ? L.steps.length : Math.min(S.pos[L.n] || 0, L.steps.length)), 0);
+  return total ? Math.floor(100 * done / total) : 0;
+}
+function courseBar(big) {
+  const pct = coursePct(), L = currentLevel();
+  const line = pct >= 100 ? 'You finished the course.' : (L ? 'Level ' + L.n + ' of ' + MAIN().length + ', ' + L.title : '');
+  return h('div', { class: 'coursebar' + (big ? ' big' : '') },
+    h('div', { class: 'row end' }, h('span', { class: 'pct', text: pct + '%' }), h('span', { class: 'small muted', text: big ? 'of the course done' : line })),
+    h('div', { class: 'meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Course progress' }, h('i', { style: 'width:' + pct + '%' })),
+    big && line ? h('p', { class: 'small muted', text: line + '.' }) : null);
+}
+function pinField(label) {
+  const pin = h('input', { class: 'field pin', type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', placeholder: '••••', 'aria-label': label });
+  pin.addEventListener('input', () => { pin.value = pin.value.replace(/\D/g, '').slice(0, 4); });
+  return pin;
 }
 function syncView(app) {
   const st = SYNC.status();
   SYNC.onChange = () => { if (VIEW === 'sync') render(); };
   const note = SYNCMSG; SYNCMSG = '';
-  if (!st.on) {
-    const name = h('input', { class: 'field', type: 'text', autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '24', placeholder: 'your name, for example maya_r', 'aria-label': 'Your name' });
-    const pin = h('input', { class: 'field pin', type: 'password', inputmode: 'numeric', pattern: '[0-9]*', maxlength: '4', autocomplete: 'off', placeholder: '4 numbers', 'aria-label': 'Your 4-digit PIN' });
-    pin.addEventListener('input', () => { pin.value = pin.value.replace(/\D/g, '').slice(0, 4); });
-    const msg = h('p', { class: 'small', role: 'status', text: note || st.lastErr || '' });
-    const busy = on => { save.disabled = on; signin.disabled = on; };
-    const done = r => { SYNCMSG = r.merged ? 'Signed in. Progress from this device and your name are now combined.' : 'Signed in. Your progress is on this device now.'; render(); };
-    const save = h('button', { class: 'btn', type: 'button', text: 'Save my progress', onclick: async () => {
-      busy(true); msg.textContent = 'Saving…';
-      const r = await SYNC.signup(name.value, pin.value);
-      busy(false);
-      if (r.ok) { SYNCMSG = 'Saved. Now sign in with this name and PIN on your other devices.'; render(); } else msg.textContent = r.msg;
-    } });
-    const signin = h('button', { class: 'btn ghost', type: 'button', text: 'Sign in', onclick: async () => {
-      busy(true); msg.textContent = 'Signing in…';
-      const r = await SYNC.login(name.value, pin.value);
-      busy(false);
-      if (r.ok) done(r); else msg.textContent = r.msg;
-    } });
-    for (const f of [name, pin]) f.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); (f === name ? pin : signin).focus(); } });
-    mount(app, h('div', { class: 'stack' },
-      h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your devices' })),
-        h('h1', { text: 'Use Code Lab on your phone and your computer.' }),
-        h('p', { class: 'lead', text: 'Pick a name and a 4-digit PIN. Then sign in with them on any other device, and you pick up right where you left off. No email needed.' })),
-      h('section', { class: 'card stack-s signin' },
-        h('label', { class: 'small muted', text: 'Your name' }), name,
-        h('label', { class: 'small muted', text: 'Your PIN' }), pin,
-        h('div', { class: 'row', style: 'margin-top:8px' }, save, signin), msg,
-        h('p', { class: 'small muted', text: 'New here? Save my progress. Already saved on another device? Sign in.' })),
-      h('p', { class: 'small muted', text: 'Remember your PIN: there is no email to reset it. After 5 wrong PINs a name locks for a few minutes, so nobody can guess it. Your progress is kept on a small server under your name.' })));
-    name.focus({ preventScroll: true });
-    return;
+  if (st.on) { PICKED = null; ADDING = false; youSignedIn(app, st, note); return; }
+  if (NAMES === null) {
+    NAMES = 'loading';
+    SYNC.names().then(r => { NAMES = r.ok ? r.names : 'failed'; if (VIEW === 'sync') render(); });
   }
+  const done = (r, what) => {
+    PICKED = null; ADDING = false; NAMES = null;
+    SYNCMSG = what === 'new' ? 'Saved. On any other device, open the You tab and tap your name.' : r.merged ? 'Welcome back. Progress from this device was added to yours.' : 'Welcome back. Here is your progress.';
+    render();
+  };
+  const rows = [];
+  if (NAMES === 'loading') rows.push(h('p', { class: 'small muted', text: 'Loading names…' }));
+  else if (NAMES === 'failed') rows.push(h('p', { class: 'small', text: 'Could not load the names. Check your connection, then open this tab again.' }));
+  else {
+    let shown = NAMES;
+    const find = NAMES.length > 8 ? h('input', { class: 'field', type: 'search', placeholder: 'Find your name', 'aria-label': 'Find your name', autocomplete: 'off' }) : null;
+    const list = h('div', { class: 'namelist' });
+    const draw = () => {
+      const q = find ? find.value.trim().toLowerCase() : '';
+      shown = NAMES.filter(x => !q || x.name.toLowerCase().includes(q));
+      mount(list, shown.length ? shown.map(x => nameRow(x)) : h('p', { class: 'small muted', text: q ? 'No name like that yet.' : 'No names yet. Add yours below.' }));
+    };
+    const nameRow = x => {
+      const open = PICKED === x.name;
+      const row = h('button', { class: 'namerow' + (open ? ' on' : ''), type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: () => { PICKED = open ? null : x.name; ADDING = false; render(); } },
+        h('span', { text: x.name }), h('span', { class: 'small muted', text: open ? '' : 'Tap' }));
+      if (!open) return row;
+      if (x.unclaimed && !SYNC.hasClaim()) return h('div', { class: 'namebox' }, row,
+        h('p', { class: 'small muted', style: 'padding:14px 0 16px', text: 'This name is reserved. Its owner sets it up with a private link.' }));
+      const pin = pinField(x.unclaimed ? 'Choose a 4-digit PIN' : 'Your 4-digit PIN');
+      const msg = h('p', { class: 'small', role: 'status' });
+      const go1 = h('button', { class: 'btn', type: 'button', text: x.unclaimed ? 'Set my PIN' : 'Open my progress', onclick: async () => {
+        go1.disabled = true; msg.textContent = x.unclaimed ? 'Saving…' : 'Opening…';
+        const r = x.unclaimed ? await SYNC.claim(x.name, pin.value) : await SYNC.login(x.name, pin.value);
+        go1.disabled = false;
+        if (r.ok) done(r, x.unclaimed ? 'new' : 'back');
+        else if (r.unclaimed) { x.unclaimed = true; render(); }
+        else msg.textContent = r.msg;
+      } });
+      pin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go1.click(); } });
+      setTimeout(() => pin.focus({ preventScroll: true }), 0);
+      return h('div', { class: 'namebox' }, row,
+        h('div', { class: 'stack-s', style: 'padding:14px 0 6px' },
+          h('p', { class: 'small muted', text: x.unclaimed ? 'This name is saved for you. Pick 4 numbers as your PIN. You only type it once on each new device.' : 'First time on this device: type your PIN once. After that this device opens straight to your progress.' }),
+          h('div', { class: 'row' }, pin, go1), msg));
+    };
+    if (find) { find.addEventListener('input', draw); rows.push(find); }
+    draw(); rows.push(list);
+  }
+  /* not on the list yet */
+  let add;
+  if (!ADDING) add = h('button', { class: 'link', type: 'button', text: 'Not on the list? Add your name.', onclick: () => { ADDING = true; PICKED = null; render(); } });
+  else {
+    const name = h('input', { class: 'field', type: 'text', autocomplete: 'nickname', autocorrect: 'off', spellcheck: 'false', maxlength: '24', placeholder: 'First name and initial, like Maya R', 'aria-label': 'Your name' });
+    const pin = pinField('Choose a 4-digit PIN');
+    const msg = h('p', { class: 'small', role: 'status' });
+    const save = h('button', { class: 'btn', type: 'button', text: 'Save my progress', onclick: async () => {
+      save.disabled = true; msg.textContent = 'Saving…';
+      const r = await SYNC.signup(name.value, pin.value);
+      save.disabled = false;
+      if (r.ok) done(r, 'new'); else msg.textContent = r.msg;
+    } });
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); pin.focus(); } });
+    pin.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); save.click(); } });
+    setTimeout(() => name.focus({ preventScroll: true }), 0);
+    add = h('section', { class: 'card stack-s signin' }, h('h2', { text: 'Add your name' }),
+      h('label', { class: 'small muted', text: 'Your name, as it shows in the list' }), name,
+      h('label', { class: 'small muted', text: 'Choose a 4-digit PIN' }), pin,
+      h('div', { class: 'row', style: 'margin-top:8px' }, save), msg,
+      h('p', { class: 'small muted', text: 'Everyone sees the list of names, so a first name and an initial is enough. Remember your PIN: there is no email to reset it.' }));
+  }
+  mount(app, h('div', { class: 'stack' },
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your progress' })),
+      h('h1', { text: 'Who is learning?' }),
+      h('p', { class: 'lead', text: 'Tap your name to pick up where you left off, on your phone or your computer.' })),
+    note ? h('p', { class: 'small', role: 'status', style: 'color:var(--accent)', text: note }) : null,
+    h('section', { class: 'stack-s' }, rows), add));
+}
+function youSignedIn(app, st, note) {
   const share = navigator.share ? h('button', { class: 'btn ghost', type: 'button', text: 'Send Code Lab to my phone', onclick: () => navigator.share({ title: 'Code Lab', url: location.origin + location.pathname }).catch(() => {}) }) : null;
   const state = st.lastErr || (st.dirty ? 'Saving…' : st.lastOk ? 'Synced ' + ago(st.lastOk) + '.' : 'Synced.');
   mount(app, h('div', { class: 'stack' },
-    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your devices' })),
-      h('h1', { text: 'Your progress follows you.' }),
-      h('p', { class: 'lead', text: 'On your phone or another computer, open Code Lab, tap "Use Code Lab on your phone and computer" and sign in with your name and PIN.' })),
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your progress' })), h('h1', { text: st.name })),
     note ? h('p', { class: 'small', role: 'status', style: 'color:var(--accent)', text: note }) : null,
-    h('section', { class: 'card stack-s' },
-      h('div', { class: 'kicker' }, h('b', { text: 'Signed in as' })),
-      h('div', { class: 'synccode', text: st.name }),
-      h('p', { class: 'small muted', role: 'status', text: state }),
-      share ? h('div', { class: 'row' }, share) : null),
-    h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and on your other devices.')) { SYNC.signOut(); render(); } } })));
+    h('section', { class: 'card stack-s' }, courseBar(true),
+      h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn', type: 'button', text: coursePct() >= 100 ? 'Go to Learn' : 'Keep going', onclick: () => go('home') }), share)),
+    h('p', { class: 'small muted', role: 'status', text: state + '  On another device: open the You tab and tap ' + st.name + '.' }),
+    h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and in your account.')) { SYNC.signOut(); NAMES = null; render(); } } })));
 }
 
 /* --------------------------------------------------------------- home */
@@ -411,6 +475,7 @@ function home(app) {
       h('p', { class: 'lead', text: 'No experience needed. Short video lessons, most of them official ones from Anthropic, Google Cloud and GitHub. After each one you practice right away. You also learn a little code, enough to understand what the AI is doing.' })));
   } else {
     kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker', style: 'margin:0' }, h('b', { text: days > 0 ? 'Day ' + days : 'Welcome back' }), '  ·  ', owned() + ' skills practiced')));
+    kids.push(courseBar(false));
   }
   if (L) {
     const at = S.pos[L.n] || 0, total = L.steps.length;
@@ -448,7 +513,7 @@ function home(app) {
   }
   const sy = typeof SYNC !== 'undefined' ? SYNC.status() : { on: false };
   kids.push(h('div', { class: 'row end sideline' },
-    h('button', { class: 'quiet', type: 'button', onclick: () => go('sync'), text: sy.on ? 'Signed in as ' + sy.name : 'Use Code Lab on your phone and computer' }),
+    h('button', { class: 'quiet', type: 'button', onclick: () => go('sync'), text: sy.on ? 'Signed in as ' + sy.name : 'Save your progress for your phone and computer' }),
     h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: S.intro ? 'Watch the intro again' : 'Watch the one-minute intro' })));
   mount(app, h('div', { class: 'stack' }, kids));
   PY.warm();
@@ -1146,8 +1211,10 @@ if (DEMO) {
   if (DEMO.indexOf('watch') === 0) { S.pos = {}; S.done = {}; S.cards = {}; }
   if (DEMO === 'intro') { S = blank(); VIEW = 'intro'; }
 }
-/* first visit: the intro comes before anything else */
-if (!DEMO && !S.intro && isNew() && !new URLSearchParams(location.search).has('sim')) VIEW = 'intro';
+/* first visit: the intro comes before anything else. A claim link opens the You tab with that name picked. */
+const CLAIMING = !DEMO && typeof SYNC !== 'undefined' ? SYNC.readClaimLink() : null;
+if (CLAIMING !== null) { VIEW = 'sync'; PICKED = CLAIMING; }
+else if (!DEMO && !S.intro && isNew() && !new URLSearchParams(location.search).has('sim')) VIEW = 'intro';
 if (DEMO === 'sync') VIEW = 'sync';
 render();
 if (typeof SYNC !== 'undefined') SYNC.boot((kind, r) => {

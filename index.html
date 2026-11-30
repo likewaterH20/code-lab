@@ -152,7 +152,22 @@ pre, code, textarea { font-family: var(--mono); font-variant-ligatures: none; }
 /* devices: the signed-in name, big and calm */
 .signin label { display: block; margin-top: 6px; }
 .signin .field { display: block; width: 100%; font-family: inherit; font-size: 17px; }
-.field.pin { max-width: 180px; letter-spacing: .35em; font-variant-numeric: tabular-nums; }
+/* the You tab: names to tap, and how much of the course is done */
+.mark { white-space: nowrap; flex: none; }
+/* four tabs on a phone: tighter tabs so the name never wraps */
+@media (max-width: 420px) { .nav button { padding: var(--s) calc(var(--s) * .9); font-size: 14.5px; } }
+@media (max-width: 350px) { .nav button { padding: var(--s) calc(var(--s) * .55); font-size: 14px; } }
+.namelist { display: grid; border-top: 1px solid var(--line); }
+.namerow { display: flex; justify-content: space-between; align-items: center; width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); padding: 16px 2px; min-height: 56px; font: 400 22px/1.2 var(--serif); text-align: left; transition: color .15s; }
+.namerow:hover, .namerow.on { color: var(--accent); }
+.namebox { border-bottom: 1px solid var(--line); }
+.namebox .namerow { border-bottom: 0; }
+.coursebar { display: grid; gap: 10px; }
+.coursebar .pct { font: 500 15px var(--sans, inherit); color: var(--accent); font-variant-numeric: tabular-nums; }
+.coursebar.big .pct { font: 400 64px/1 var(--serif); color: var(--text); letter-spacing: -.02em; }
+.coursebar.big .row { align-items: baseline; justify-content: flex-start; gap: 14px; }
+.coursebar.big .meter { height: 6px; }
+.field.pin { max-width: 150px; flex: none; letter-spacing: .35em; font-variant-numeric: tabular-nums; }
 .synccode { font: 400 clamp(30px, 7vw, 44px)/1.15 var(--serif, Georgia, serif); letter-spacing: -.01em; color: var(--text); word-break: break-word; user-select: all; -webkit-user-select: all; }
 .introplay:hover { background: rgba(10, 10, 9, .85); border-color: var(--accent); transform: translate(-50%, -50%) scale(1.04); }
 .introplay .tri { width: 0; height: 0; border-left: 18px solid var(--accent); border-top: 11px solid transparent; border-bottom: 11px solid transparent; }
@@ -489,12 +504,12 @@ body.noscroll { overflow: hidden; }
 </header>
 <main id="app"></main>
 <div id="auto"></div>
-<script src="srs.js?v=202611291824"></script>
-<script src="course.js?v=202611291824"></script>
-<script src="visuals.js?v=202611291824"></script>
-<script src="studio.js?v=202611291824"></script>
-<script src="sync.js?v=202611291824"></script>
-<script src="app.js?v=202611291824"></script>
+<script src="srs.js?v=202611291933"></script>
+<script src="course.js?v=202611291933"></script>
+<script src="visuals.js?v=202611291933"></script>
+<script src="studio.js?v=202611291933"></script>
+<script src="sync.js?v=202611291933"></script>
+<script src="app.js?v=202611291933"></script>
 <script>if (new URLSearchParams(location.search).has("sim")) { var s = document.createElement("script"); s.src = "sim.js"; document.body.appendChild(s); }</script>
 </body>
 </html>
