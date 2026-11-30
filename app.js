@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611301734');
+    worker = new Worker('py-worker.js?v=202611301738');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -295,6 +295,7 @@ function render() {
   if (inSession) $('prog').firstElementChild.style.width = Math.round(100 * SESS.i / SESS.q.length) + '%';
   idleBar();   /* before the screen draws, so a screen can put its own button in the bar */
   const app = $('app');
+  if (VIEW !== 'sync') SYNCMSG = '';   /* a You-tab message lasts until you leave the tab */
   if (VIEW === 'home') home(app);
   else if (VIEW === 'map') map(app);
   else if (VIEW === 'portfolio') portfolio(app);
@@ -339,7 +340,7 @@ function introView(app) {
     h('div', { class: 'row end' },
       h('div', { class: 'row' }, fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : null, introSpeed),
       btn),
-    fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Tap your name.' }) : null));
+    fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Type your name.' }) : null));
 }
 
 /* ------------------------------------------------------------ devices */
@@ -347,8 +348,9 @@ function introView(app) {
    to desktop", then "if your signed in once you just have to find your name on the app site and click and it brings
    your to your progress", "always add me Rafael P", and "when you log into your account we need a % progress bar
    displayed so you know how much you have to go", then "i want the sign in to be super simple and nothing crazy".
-   The You tab: tap your name and you are in. No PIN. See sync.js. */
-let SYNCMSG = '', NAMES = null, ADDING = false;
+   Then "i dont want the user to see nobodies elses name". The You tab: type your name and you are in. No list, no PIN.
+   See sync.js. */
+let SYNCMSG = '';
 function ago(t) {
   const s = Math.round((Date.now() - t) / 1000);
   return s < 10 ? 'just now' : s < 60 ? s + ' seconds ago' : s < 3600 ? Math.round(s / 60) + (s < 120 ? ' minute ago' : ' minutes ago') : 'over an hour ago';
@@ -371,66 +373,43 @@ function courseBar(big) {
 function syncView(app) {
   const st = SYNC.status();
   SYNC.onChange = () => { if (VIEW === 'sync') render(); };
-  const note = SYNCMSG; SYNCMSG = '';
-  if (st.on) { ADDING = false; youSignedIn(app, st, note); return; }
-  if (NAMES === null) {
-    NAMES = 'loading';
-    SYNC.names().then(r => { NAMES = r.ok ? r.names : 'failed'; if (VIEW === 'sync') render(); });
-  }
+  const note = SYNCMSG;   /* stays until you leave the tab, so a sync refresh does not wipe it */
+  if (st.on) { youSignedIn(app, st, note); return; }
+  /* no list of names anywhere (his rule): you type yours. A name nobody has yet is confirmed once, so a typo
+     does not quietly start a second, empty you. */
+  const name = h('input', { class: 'field', type: 'text', autocomplete: 'nickname', autocorrect: 'off', autocapitalize: 'words', spellcheck: 'false', maxlength: '24', placeholder: 'First name and last initial, like Maya R', 'aria-label': 'Your name' });
+  const msg = h('p', { class: 'small', role: 'status', text: st.lastErr || '' });
+  const confirmBox = h('div', { class: 'stack-s' });
   const done = (r, isNew) => {
-    ADDING = false; NAMES = null;
-    SYNCMSG = isNew ? 'You are in. On your other devices, open the You tab and tap your name.' : r.merged ? 'Welcome back. Progress from this device was added to yours.' : 'Welcome back. Here is your progress.';
+    SYNCMSG = isNew ? 'You are in. On your other devices, open the You tab and type the same name.' : r.merged ? 'Welcome back. Progress from this device was added to yours.' : 'Welcome back. Here is your progress.';
     render();
   };
-  const msg = h('p', { class: 'small', role: 'status', text: st.lastErr || '' });
-  const rows = [];
-  if (NAMES === 'loading') rows.push(h('p', { class: 'small muted', text: 'Loading names…' }));
-  else if (NAMES === 'failed') rows.push(h('p', { class: 'small', text: 'Could not load the names. Check your connection, then open this tab again.' }));
-  else {
-    const find = NAMES.length > 8 ? h('input', { class: 'field', type: 'search', placeholder: 'Find your name', 'aria-label': 'Find your name', autocomplete: 'off' }) : null;
-    const list = h('div', { class: 'namelist' });
-    /* one tap opens it: no PIN, his call for a learning app with friends */
-    const nameRow = x => {
-      const b = h('button', { class: 'namerow', type: 'button', onclick: async () => {
-        for (const o of list.querySelectorAll('button')) o.disabled = true;
-        b.lastChild.textContent = 'Opening…';
-        const r = await SYNC.open(x.name);
-        if (r.ok) done(r, false);
-        else { for (const o of list.querySelectorAll('button')) o.disabled = false; b.lastChild.textContent = 'Open'; msg.textContent = r.msg; }
-      } }, h('span', { text: x.name }), h('span', { class: 'small muted', text: 'Open' }));
-      return b;
-    };
-    const draw = () => {
-      const q = find ? find.value.trim().toLowerCase() : '';
-      const shown = NAMES.filter(x => !q || x.name.toLowerCase().includes(q));
-      mount(list, shown.length ? shown.map(nameRow) : h('p', { class: 'small muted', text: q ? 'No name like that yet.' : 'No names yet. Add yours below.' }));
-    };
-    if (find) { find.addEventListener('input', draw); rows.push(find); }
-    draw(); rows.push(list);
-  }
-  let add;
-  if (!ADDING) add = h('button', { class: 'link', type: 'button', text: 'Not on the list? Add your name.', onclick: () => { ADDING = true; render(); } });
-  else {
-    const name = h('input', { class: 'field', type: 'text', autocomplete: 'nickname', autocorrect: 'off', spellcheck: 'false', maxlength: '24', placeholder: 'First name and initial, like Maya R', 'aria-label': 'Your name' });
-    const amsg = h('p', { class: 'small', role: 'status' });
-    const save = h('button', { class: 'btn', type: 'button', text: 'Start', onclick: async () => {
-      save.disabled = true; amsg.textContent = 'Saving…';
-      const r = await SYNC.signup(name.value);
-      save.disabled = false;
-      if (r.ok) done(r, true); else amsg.textContent = r.msg;
+  const go1 = h('button', { class: 'btn', type: 'button', text: 'Continue', onclick: async () => {
+    go1.disabled = true; msg.textContent = 'Looking…'; mount(confirmBox);
+    const r = await SYNC.open(name.value);
+    go1.disabled = false;
+    if (r.ok) return done(r, false);
+    if (!r.notFound) { msg.textContent = r.msg; return; }
+    msg.textContent = '';
+    const start = h('button', { class: 'btn', type: 'button', text: 'Start as ' + r.name, onclick: async () => {
+      start.disabled = true; msg.textContent = 'Saving…';
+      const s2 = await SYNC.signup(r.name);
+      start.disabled = false;
+      if (s2.ok) done(s2, true); else msg.textContent = s2.msg;
     } });
-    name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); save.click(); } });
-    setTimeout(() => name.focus({ preventScroll: true }), 0);
-    add = h('section', { class: 'card stack-s signin' }, h('h2', { text: 'Add your name' }),
-      name, h('div', { class: 'row', style: 'margin-top:8px' }, save), amsg);
-  }
+    mount(confirmBox, h('p', { class: 'muted', text: 'No one is using “' + r.name + '” yet. New here? Start with this name. Already learning on another device? Check the spelling.' }),
+      h('div', { class: 'row' }, start, h('button', { class: 'quiet', type: 'button', text: 'Fix the name', onclick: () => { mount(confirmBox); name.focus(); } })));
+  } });
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go1.click(); } });
+  name.addEventListener('input', () => { if (confirmBox.firstChild) mount(confirmBox); });
+  setTimeout(() => name.focus({ preventScroll: true }), 0);
   mount(app, h('div', { class: 'stack' },
     h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your progress' })),
-      h('h1', { text: 'Who is learning?' }),
-      h('p', { class: 'lead', text: 'Tap your name to pick up where you left off, on your phone or your computer.' })),
+      h('h1', { text: 'Pick up where you left off.' }),
+      h('p', { class: 'lead', text: 'Type your name to open your progress on this phone or computer. Use the same name on every device.' })),
     note ? h('p', { class: 'small', role: 'status', style: 'color:var(--accent)', text: note }) : null,
-    h('section', { class: 'stack-s' }, rows), msg, add,
-    h('p', { class: 'small muted', text: 'No passwords here: anyone can tap any name, so tap your own.' })));
+    h('section', { class: 'card stack-s signin' }, name, h('div', { class: 'row', style: 'margin-top:8px' }, go1), msg, confirmBox),
+    h('p', { class: 'small muted', text: 'No passwords and no email. Nobody sees a list of names.' })));
 }
 function youSignedIn(app, st, note) {
   const share = navigator.share ? h('button', { class: 'btn ghost', type: 'button', text: 'Send Code Lab to my phone', onclick: () => navigator.share({ title: 'Code Lab', url: location.origin + location.pathname }).catch(() => {}) }) : null;
@@ -440,8 +419,8 @@ function youSignedIn(app, st, note) {
     note ? h('p', { class: 'small', role: 'status', style: 'color:var(--accent)', text: note }) : null,
     h('section', { class: 'card stack-s' }, courseBar(true),
       h('div', { class: 'row', style: 'margin-top:12px' }, h('button', { class: 'btn', type: 'button', text: coursePct() >= 100 ? 'Go to Learn' : 'Keep going', onclick: () => go('home') }), share)),
-    h('p', { class: 'small muted', role: 'status', text: state + '  On another device: open the You tab and tap ' + st.name + '.' }),
-    h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and in your account.')) { SYNC.signOut(); NAMES = null; render(); } } })));
+    h('p', { class: 'small muted', role: 'status', text: state + '  On another device: open the You tab and type ' + st.name + '.' }),
+    h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and in your account.')) { SYNC.signOut(); render(); } } })));
 }
 
 /* --------------------------------------------------------------- home */

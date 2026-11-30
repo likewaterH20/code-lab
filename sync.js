@@ -2,7 +2,8 @@
    His words: "we need to be able to work from our phones and work from a desktop or laptop", then "if your signed in
    once you just have to find your name on the app site and click and it brings your to your progress", and finally
    "i want the sign in to be super simple and nothing crazy its only a learning app i want my friends to experience".
-   So: add your name once; on any device, tap it in the You tab. No PIN, no email. The device then stays signed in,
+   Then "i dont want the user to see nobodies elses name": no list anywhere. Type your name on each device; a new name
+   is confirmed once ("Start as ...?"). No PIN, no email. The device then stays signed in,
    pulls when it opens or comes back to the front, and pushes a moment after each save. If two devices both changed
    things, the progress is merged, never thrown away. Service: sync-worker/. */
 'use strict';
@@ -58,7 +59,7 @@ const SYNC = (() => {
   const adopt = state => { S = Object.assign(blank(), state); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
   const OFFLINE = 'Offline. Your progress is safe on this device and will sync when you are back online.';
   /* the sign-in was removed on the server (signed out everywhere): stop quietly, keep the progress here */
-  const lost = () => { meta = null; keep(); lastErr = 'This device was signed out. Tap your name in the You tab to keep syncing.'; };
+  const lost = () => { meta = null; keep(); lastErr = 'This device was signed out. Type your name in the You tab to keep syncing.'; };
 
   async function push(keepalive) {
     if (!meta || busy) return;
@@ -99,11 +100,6 @@ const SYNC = (() => {
     clearTimeout(timer); timer = setTimeout(() => push(), 2000);
   }
   const fresh = () => !Object.keys(S.pos).length && !Object.keys(S.done).length && !S.days.length;
-  /* the list of names to tap */
-  async function names() {
-    try { const { status, j } = await call('GET', '/names'); return status === 200 ? { ok: true, names: j.names } : { ok: false }; }
-    catch (e) { return { ok: false }; }
-  }
   const NET = 'Could not reach Code Lab. Check your connection and try again.';
   /* add a name: this device's progress becomes that name's progress */
   async function signup(rawName) {
@@ -111,17 +107,18 @@ const SYNC = (() => {
     if (!NAME_OK.test(name)) return { ok: false, msg: nameHelp };
     let res;
     try { res = await call('POST', '/signup', { name, state: S }); } catch (e) { return { ok: false, msg: NET }; }
-    if (res.status === 409) return { ok: false, taken: true, msg: 'That name is already in the list. If it is you, tap it there. If not, add an initial.' };
+    if (res.status === 409) return { ok: false, taken: true, msg: 'Someone already uses that name. Try adding a last initial.' };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
     meta = { name: res.j.name, token: res.j.token, rev: res.j.rev, dirty: false }; keep(); lastOk = Date.now(); lastErr = '';
     tell();
     return { ok: true };
   }
-  /* tap a name: bring its progress here, combined with anything already on this device */
+  /* type your name: bring its progress here, combined with anything already on this device */
   async function open(rawName) {
+    if (!NAME_OK.test(showName(rawName))) return { ok: false, msg: nameHelp };
     let res;
     try { res = await call('POST', '/open', { name: showName(rawName) }); } catch (e) { return { ok: false, msg: NET }; }
-    if (res.status === 404) return { ok: false, msg: 'That name is not in the list any more.' };
+    if (res.status === 404) return { ok: false, notFound: true, name: showName(rawName) };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
     const j = res.j, mine = fresh();
     adopt(mine ? j.state : merge(S, j.state));
@@ -148,5 +145,5 @@ const SYNC = (() => {
     });
     window.addEventListener('online', () => { if (meta) pull().then(c => { if (c) rerender('pulled'); }); });
   }
-  return { boot, saved, names, signup, open, signOut, status, merge, set onChange(f) { onChange = f; } };
+  return { boot, saved, signup, open, signOut, status, merge, showName, set onChange(f) { onChange = f; } };
 })();
