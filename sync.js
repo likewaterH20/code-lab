@@ -1,9 +1,10 @@
-/* CODE LAB: progress that follows the learner between devices (2026-11-29).
-   His words: "we need to be able to work from our phones and work from a desktop or laptop",
-   then "we have to make it as easy as just choosing your name ... to sync your progress from mobile to desktop".
-   He chose name + 4-digit PIN. No email. The service (sync-worker/) keeps each name's progress; a device that signs
-   in keeps a token. A device pulls when it opens or comes back to the front, and pushes a moment after each save.
-   If two devices both changed things, the progress is merged, never thrown away. */
+/* CODE LAB: progress that follows the learner between devices (2026-11-29/30).
+   His words: "we need to be able to work from our phones and work from a desktop or laptop", then "if your signed in
+   once you just have to find your name on the app site and click and it brings your to your progress", and finally
+   "i want the sign in to be super simple and nothing crazy its only a learning app i want my friends to experience".
+   So: add your name once; on any device, tap it in the You tab. No PIN, no email. The device then stays signed in,
+   pulls when it opens or comes back to the front, and pushes a moment after each save. If two devices both changed
+   things, the progress is merged, never thrown away. Service: sync-worker/. */
 'use strict';
 
 const SYNC = (() => {
@@ -57,7 +58,7 @@ const SYNC = (() => {
   const adopt = state => { S = Object.assign(blank(), state); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
   const OFFLINE = 'Offline. Your progress is safe on this device and will sync when you are back online.';
   /* the sign-in was removed on the server (signed out everywhere): stop quietly, keep the progress here */
-  const lost = () => { meta = null; keep(); lastErr = 'You were signed out. Sign in again to keep syncing.'; };
+  const lost = () => { meta = null; keep(); lastErr = 'This device was signed out. Tap your name in the You tab to keep syncing.'; };
 
   async function push(keepalive) {
     if (!meta || busy) return;
@@ -98,59 +99,31 @@ const SYNC = (() => {
     clearTimeout(timer); timer = setTimeout(() => push(), 2000);
   }
   const fresh = () => !Object.keys(S.pos).length && !Object.keys(S.done).length && !S.days.length;
-  /* a reserved name's one-time claim link: #claim=<secret>&name=<name>. Read once at start, taken out of the address bar
-     straight away, and kept only for this tab. */
-  const CLAIM = 'cl2.claim';
-  function readClaimLink() {
-    if (location.hash.indexOf('#claim=') !== 0) return null;
-    const q = new URLSearchParams(location.hash.slice(1));
-    history.replaceState(null, '', location.pathname + location.search);
-    const secret = (q.get('claim') || '').replace(/[^0-9a-f]/g, '');
-    if (!secret) return null;
-    try { sessionStorage.setItem(CLAIM, secret); } catch (e) { /* ignore */ }
-    return q.get('name') || '';
-  }
-  const claimSecret = () => { try { return sessionStorage.getItem(CLAIM) || ''; } catch (e) { return ''; } };
   /* the list of names to tap */
   async function names() {
     try { const { status, j } = await call('GET', '/names'); return status === 200 ? { ok: true, names: j.names } : { ok: false }; }
     catch (e) { return { ok: false }; }
   }
-  function check(name, pin) {
-    if (!NAME_OK.test(name)) return nameHelp;
-    if (!/^\d{4}$/.test(pin)) return 'Your PIN is 4 numbers.';
-    return '';
-  }
-  /* new name: this device's progress becomes the name's progress */
-  async function signup(rawName, pin, claiming) {
-    const name = showName(rawName); pin = String(pin || '').trim();
-    const bad = check(name, pin); if (bad) return { ok: false, msg: bad };
+  const NET = 'Could not reach Code Lab. Check your connection and try again.';
+  /* add a name: this device's progress becomes that name's progress */
+  async function signup(rawName) {
+    const name = showName(rawName);
+    if (!NAME_OK.test(name)) return { ok: false, msg: nameHelp };
     let res;
-    const body = { name, pin, state: S };
-    if (claiming) body.claim = claimSecret();
-    try { res = await call('POST', claiming ? '/claim' : '/signup', body); } catch (e) { return { ok: false, msg: 'Could not reach the sync service. Check your connection and try again.' }; }
-    if (res.status === 403) return { ok: false, msg: 'This name is reserved. Open the private link its owner was given to set it up.' };
-    if (res.status === 409) return { ok: false, taken: true, msg: claiming ? 'That name already has a PIN. Tap it again and sign in.' : 'That name is taken. If it is yours, find it in the list and tap it. If not, pick another name.' };
-    if (res.status === 400 && res.j && res.j.error === 'common pin') return { ok: false, msg: 'That PIN is too easy to guess. Pick 4 numbers that are not a pattern, like 1234 or 0000.' };
+    try { res = await call('POST', '/signup', { name, state: S }); } catch (e) { return { ok: false, msg: NET }; }
+    if (res.status === 409) return { ok: false, taken: true, msg: 'That name is already in the list. If it is you, tap it there. If not, add an initial.' };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
     meta = { name: res.j.name, token: res.j.token, rev: res.j.rev, dirty: false }; keep(); lastOk = Date.now(); lastErr = '';
-    if (claiming) { try { sessionStorage.removeItem(CLAIM); } catch (e) { /* ignore */ } }
     tell();
     return { ok: true };
   }
-  /* existing name: bring its progress here, combined with anything already on this device */
-  async function login(rawName, pin) {
-    const name = showName(rawName); pin = String(pin || '').trim();
-    const bad = check(name, pin); if (bad) return { ok: false, msg: bad };
+  /* tap a name: bring its progress here, combined with anything already on this device */
+  async function open(rawName) {
     let res;
-    try { res = await call('POST', '/login', { name, pin }); } catch (e) { return { ok: false, msg: 'Could not reach the sync service. Check your connection and try again.' }; }
-    const j = res.j || {};
-    if (res.status === 404) return { ok: false, msg: 'No one has that name yet.' };
-    if (res.status === 409) return { ok: false, unclaimed: true, msg: 'This name has no PIN yet. Set one to make it yours.' };
-    if (res.status === 401) return { ok: false, msg: 'That PIN is not right. ' + (j.left === 1 ? '1 try left before a short lock.' : j.left + ' tries left before a short lock.') };
-    if (res.status === 423) { const m = Math.max(1, Math.ceil((j.until - Date.now()) / 60000)); return { ok: false, msg: 'Too many wrong PINs. This name is locked for ' + (m >= 120 ? Math.round(m / 60) + ' hours' : m + (m === 1 ? ' minute' : ' minutes')) + '.' }; }
+    try { res = await call('POST', '/open', { name: showName(rawName) }); } catch (e) { return { ok: false, msg: NET }; }
+    if (res.status === 404) return { ok: false, msg: 'That name is not in the list any more.' };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
-    const mine = fresh();
+    const j = res.j, mine = fresh();
     adopt(mine ? j.state : merge(S, j.state));
     meta = { name: j.name, token: j.token, rev: j.rev, dirty: !mine }; keep(); lastOk = Date.now(); lastErr = '';
     if (meta.dirty) await push();
@@ -175,6 +148,5 @@ const SYNC = (() => {
     });
     window.addEventListener('online', () => { if (meta) pull().then(c => { if (c) rerender('pulled'); }); });
   }
-  const claim = (name, pin) => signup(name, pin, true);
-  return { boot, saved, names, signup, claim, login, signOut, status, merge, readClaimLink, hasClaim: () => !!claimSecret(), set onChange(f) { onChange = f; } };
+  return { boot, saved, names, signup, open, signOut, status, merge, set onChange(f) { onChange = f; } };
 })();
