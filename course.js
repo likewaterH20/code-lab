@@ -114,7 +114,8 @@ const BANK = [
     { t: 'watch', vid: 'af_3b', start: 20, end: 428, title: 'What it can and cannot do', nocode: true, stops: [
       { at: 118, q: 'In one conversation, can it use something you said earlier?', choices: ['Yes, while it is still inside the context window', 'No, every message starts from zero'], answer: 0, why: 'It keeps the thread of the conversation and builds on what you said.' },
       { at: 207, q: 'What is a hallucination?', choices: ["The AI gives a different answer each time you ask","The AI says something false and sounds sure about it","The AI admits it does not know something"], answer: 1, why: 'It generates from patterns, so it can produce something that sounds right and is wrong.' },
-      { at: 287, q: 'You ask the same question twice and get two different answers. Is it broken?', choices: ['Yes', 'No, some variation is normal'], answer: 1, why: 'These models are not fully predictable by default. Great for brainstorming, risky when you need the exact same result.' } ] },
+      { at: 287, q: 'You ask the same question twice and get two different answers. Is it broken?', choices: ['Yes', 'No, some variation is normal'], answer: 1, why: 'These models are not fully predictable by default. Great for brainstorming, risky when you need the exact same result.' },
+      { at: 338, q: 'Claude can use tools. Why might it still be unable to help with a task?', choices: ['It refuses any task that needs a tool', 'It may not have the data or tool the task needs', 'It forgets the question after a few minutes'], answer: 1, why: 'Like a brilliant colleague who cannot get into your company database: smart, but missing what the task needs.' } ] },
     { t: 'pick', c: 'limits', q: 'A model has a knowledge cutoff of November 2024. You ask who won a game played last week. What is true?', choices: ['It knows, because it is always up to date', 'It cannot know from training alone. It needs a tool like web search', 'It will always tell you it does not know'], answer: 1,
       why: 'Training stops at the cutoff. Without a search tool it has no knowledge of later events, and it may guess.' },
     { t: 'pick', c: 'halluc', q: 'The AI gives you a statistic and it sounds right. You want it in a report for your boss. What do you do first?', choices: ['Use it, because it sounded confident', 'Ask it if it is sure, and accept the answer', 'Check it against a real source yourself'], answer: 2,
@@ -149,7 +150,9 @@ const BANK = [
     { t: 'pick', c: 'fourd', q: 'Before pasting customer data into a chatbot, you check whether that is allowed. Which D is that?', choices: ['Delegation', 'Description', 'Discernment', 'Diligence'], keep: true, answer: 3,
       why: 'Diligence: using AI responsibly, including protecting sensitive data.' },
     { t: 'watch', vid: 'af_4', start: 32, end: 336, title: 'A closer look at delegation', nocode: true, stops: [
-      { at: 160, q: 'What comes first in good delegation?', choices: ["Learning what the AI tool can and cannot do","Being clear about what you are trying to accomplish","Splitting the work between you and the AI"], answer: 1, why: 'This is problem awareness. Without a clear goal, even the most advanced AI will not get you there.' },
+      { at: 75, q: 'Work can be split between you and AI in three ways. Which three?', choices: ['Search, summary and spelling', 'Automation, augmentation and agency', 'Writing, reading and coding'], answer: 1, why: 'Automation: AI does a task you give it. Augmentation: you work on it together. Agency: AI works on its own within limits you set.' },
+      
+{ at: 160, q: 'What comes first in good delegation?', choices: ["Learning what the AI tool can and cannot do","Being clear about what you are trying to accomplish","Splitting the work between you and the AI"], answer: 1, why: 'This is problem awareness. Without a clear goal, even the most advanced AI will not get you there.' },
       { at: 230, q: 'What is platform awareness?', choices: ["Knowing exactly what result you are trying to get","Knowing which parts of the work to hand over","Knowing what different AI systems can and cannot do"], answer: 2, why: 'Different AI systems have different strengths and limits. The best way to learn them is hands-on.' },
       { at: 301, q: 'What is task delegation?', choices: ['Letting the AI decide everything', 'Dividing the work between you and the AI so each does what it is best at', 'Doing all of it yourself'], answer: 1, why: 'Some parts get automated, some you do together, and some stay with you.' } ] },
     { t: 'pick', c: 'delegation', q: 'You have not decided what a good result looks like. You hand the job to an AI anyway. What is likely?', choices: ['The AI figures out your goal for you', 'You get something, and you cannot tell if it is right', 'It refuses to answer'], answer: 1,
@@ -173,7 +176,9 @@ const BANK = [
     { t: 'pick', c: 'describe', q: '"Do not give me the answer. Ask me questions so I work it out myself." What kind of description is this?', choices: ['Product: what you want made', 'Process: how it should work', 'Performance: how it should behave'], keep: true, answer: 2,
       why: 'It sets how the AI acts with you during the conversation.' },
     { t: 'watch', vid: 'af_7', start: 58, end: 345, title: 'Prompting: context, examples, constraints', nocode: true, stops: [
-      { at: 207, q: 'Which prompt gives the AI more to work with?', choices: ['Tell me about climate change.', 'Explain three impacts of climate change on farming in tropical regions. I am preparing for a job interview.'], answer: 1, why: 'Context: what you want, why you want it, and who you are.' },
+      { at: 99, q: 'How is prompting an AI different from asking a person?', choices: ['You spell out things a person would work out on their own', 'You leave out the context to keep it short', 'You never give it examples'], answer: 0, why: 'Clear, with context and examples, like talking to a person. Plus more explicit, because the AI cannot guess what you left out.' },
+      
+{ at: 207, q: 'Which prompt gives the AI more to work with?', choices: ['Tell me about climate change.', 'Explain three impacts of climate change on farming in tropical regions. I am preparing for a job interview.'], answer: 1, why: 'Context: what you want, why you want it, and who you are.' },
       { at: 292, q: 'When do examples help the most?', choices: ["When the question has one factual answer","When you want a specific style or format","When you want more creative, varied ideas"], answer: 1, why: 'Try without examples first. Add them when you need it to follow a particular style.' },
       { at: 337, q: 'Which one is an output constraint?', choices: ['Keep it under 200 words, as a bulleted list', 'You are an experienced editor', 'Here is an example of what I want'], answer: 0, why: 'Constraints spell out the length, the format and the details of what comes back. The other two are a role and an example.' } ] },
     { t: 'pick', c: 'pcontext', q: 'Which prompt is better?', choices: ['Write a cover letter.', 'Write a cover letter for a barista job at a local cafe. I am 18, it is my first job, and I helped run a school fundraiser. Friendly tone, under 150 words.'], answer: 1,
@@ -396,7 +401,9 @@ assert lines[1:4] == [name, role, city], "Between the borders print name, then r
     { t: 'predict', c: 'logic', code: 'price = 25\nprint(price > 10 and price < 20)', choices: ['True', 'False', '25'], answer: 1,
       why: 'and needs both sides true. 25 is more than 10, but it is not less than 20.' },
     { t: 'watch', vid: 'mosh_py', start: 1866, end: 2176, title: 'If statements', stops: [
-      { at: 2003, q: 'How does Python know which lines belong to the if?', choices: ['They are moved in (indented)', 'They are inside curly braces', 'They come after a blank line'], answer: 0, why: 'Indented lines are the block. A line back at the edge is outside it.' },
+      { at: 1948, q: "Why is \"It's a hot day\" written with double quotes?", choices: ['Double quotes print faster', 'An if statement only accepts double quotes', 'The apostrophe in It\'s would end a single-quoted string'], answer: 2, why: 'Inside single quotes, the apostrophe looks like the end of the text, and Python gets confused.' },
+      
+{ at: 2003, q: 'How does Python know which lines belong to the if?', choices: ['They are moved in (indented)', 'They are inside curly braces', 'They come after a blank line'], answer: 0, why: 'Indented lines are the block. A line back at the edge is outside it.' },
       { at: 2110, q: 'What is elif for?', choices: ['To repeat a line', 'To check another condition when the first was false', 'To end the program'], answer: 1, why: 'elif means "else if". Python checks it only when the tests above it were false.' } ] },
     { t: 'blank', c: 'ifs', code: 'temperature = 35\nif temperature > 30____\n    print("Hot")', choices: [';', ':', ' then'], answer: 1,
       why: 'Every if line ends with a colon. The block under it is indented.' },
@@ -445,7 +452,9 @@ assert lines[1:4] == [name, role, city], "Between the borders print name, then r
       solution: 'while start >= 1:\n    print(start)\n    start = start - 1\nprint("Go")' },
     { t: 'watch', vid: 'mosh_py', start: 2738, end: 3136, title: 'Lists and list methods', stops: [
       { at: 2842, q: 'names[0] gives you which item?', choices: ['The first', 'The second', 'The last'], answer: 0, why: 'Positions start at 0, so [0] is the first item.' },
-      { at: 2987, q: 'numbers.append(6) puts 6 where?', choices: ['At the start', 'At the end', 'In place of the last item'], answer: 1, why: 'append always adds to the end of the list.' } ] },
+      { at: 2923, q: 'names[0:3] gives you the first three names. What happens to the names list itself?', choices: ['Nothing. You get a new list and the original stays the same', 'It now holds only those three names', 'Those three names are removed from it'], answer: 0, why: 'Taking a range copies those items into a new list. The original is not changed.' },
+      
+{ at: 2987, q: 'numbers.append(6) puts 6 where?', choices: ['At the start', 'At the end', 'In place of the last item'], answer: 1, why: 'append always adds to the end of the list.' } ] },
     { t: 'blank', c: 'listops', code: 'cart = ["eggs"]\ncart.____("milk")\nprint(cart)', choices: ['add', 'push', 'append'], answer: 2,
       why: 'In Python the tool that adds to the end of a list is called append.' },
     { t: 'predict', c: 'lists', code: 'names = ["John", "Bob", "Mosh", "Sam"]\nprint(names[-1])', choices: ['John', 'Sam', 'An error'], answer: 1,
@@ -490,7 +499,9 @@ assert lines[1:4] == [name, role, city], "Between the borders print name, then r
     builds: 'Unit converter', steps: [
     { t: 'watch', vid: 'corey_fn', start: 8, end: 425, title: 'Writing and running functions', stops: [
       { at: 100, q: 'What makes a function actually run?', choices: ['Writing def', 'Its name followed by brackets', 'Saving the file'], answer: 1, why: 'def only creates it. hello_func() with brackets runs it.' },
-      { at: 302, q: 'What does return do?', choices: ['Shows a value on the screen', 'Hands a value back to the code that called the function', 'Stops the whole program'], answer: 1, why: 'return gives the result back, so you can store it or use it.' } ] },
+      { at: 186, q: 'Why put code in a function instead of pasting the same lines in four places?', choices: ['Copied code runs more slowly', 'The code lives in one place, so one change fixes it everywhere', 'Python only allows one print in a file'], answer: 1, why: 'If the message has to change, you change it once, inside the function. This is called keeping your code DRY: do not repeat yourself.' },
+      
+{ at: 302, q: 'What does return do?', choices: ['Shows a value on the screen', 'Hands a value back to the code that called the function', 'Stops the whole program'], answer: 1, why: 'return gives the result back, so you can store it or use it.' } ] },
     { t: 'blank', c: 'def', code: '____ greet():\n    return "Hello"\n\nprint(greet())', choices: ['function', 'def', 'make'], answer: 1,
       why: 'def is short for define. It starts every function.' },
     { t: 'predict', c: 'returns', code: 'def double(n):\n    return n * 2\n\nprint(double(4) + 1)', choices: ['8', '9', '41'], answer: 1,

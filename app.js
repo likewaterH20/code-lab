@@ -89,7 +89,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611291933');
+    worker = new Worker('py-worker.js?v=202611301728');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -318,6 +318,7 @@ function introView(app) {
     h('source', { src: 'media/intro_v1.mp4', type: 'video/mp4' }),
     h('track', { kind: 'captions', src: 'media/intro_v1.vtt', srclang: 'en', label: 'English' }));
   v.muted = MUTE;
+  v.defaultPlaybackRate = SPEED; v.playbackRate = SPEED;
   const play = h('button', { class: 'introplay', type: 'button', 'aria-label': 'Play the intro', onclick: () => { v.play(); } },
     h('span', { class: 'tri', 'aria-hidden': 'true' }));
   v.addEventListener('play', () => { play.hidden = true; v.controls = true; });
@@ -327,6 +328,7 @@ function introView(app) {
     if (fresh) startSession(); else go('home');
   };
   const btn = h('button', { class: 'btn', type: 'button', onclick: () => leave('start'), text: fresh ? 'Start level 1' : 'Back to Learn' });
+  const introSpeed = h('button', { class: 'quiet', type: 'button', text: speedLabel(), 'aria-label': 'Playback speed, tap to change', onclick: () => nextSpeed(introSpeed, v) });
   v.addEventListener('ended', () => { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); btn.focus({ preventScroll: true }); btn.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
   nextFn = () => leave('enter');
   mount(app, h('div', { class: 'stack' },
@@ -335,7 +337,7 @@ function introView(app) {
       h('p', { class: 'lead', text: 'What you will learn, what you will make, and the official badges and certificates you can earn after.' })),
     h('div', { class: 'video introvideo' }, v, play),
     h('div', { class: 'row end' },
-      fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : h('span'),
+      h('div', { class: 'row' }, fresh ? h('button', { class: 'quiet', type: 'button', onclick: () => leave('skip'), text: 'Skip the intro' }) : null, introSpeed),
       btn),
     fresh ? h('button', { class: 'link', type: 'button', onclick: () => { v.pause(); go('sync'); }, text: 'Started on another device? Tap your name.' }) : null));
 }
@@ -616,6 +618,11 @@ function step(app) {
 }
 
 /* -------------------------------------------------------------- watch */
+/* playback speed for every lesson, remembered on this device. His words (2026-11-30): "i tend to like the videos to
+   be sped up", so the default is 1.25x. Pause questions are timed to the video's own clock, so they still land right. */
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+let SPEED = (() => { try { const v = Number(localStorage.getItem('cl2.speed')); return SPEEDS.includes(v) ? v : 1.25; } catch (e) { return 1.25; } })();
+const speedLabel = () => 'Speed ' + SPEED + '×';
 const WATCH = (() => {
   let player = null, poll = null, api = null, tick = null;
   function load() {
@@ -651,16 +658,26 @@ const WATCH = (() => {
       host: 'https://www.youtube-nocookie.com', videoId: vid,
       playerVars: { start, end, rel: 0, playsinline: 1, modestbranding: 1, fs: 0 },
       events: {
-        onReady: e => { if (MUTE) e.target.mute(); },
-        onStateChange: e => { if (e.data === 0) onTime(end); },
+        onReady: e => { if (MUTE) e.target.mute(); try { e.target.setPlaybackRate(SPEED); } catch (x) { /* not supported */ } },
+        /* YouTube can drop the rate when playback (re)starts, so set it again on play */
+        onStateChange: e => { if (e.data === 0) onTime(end); if (e.data === 1) { try { if (e.target.getPlaybackRate() !== SPEED) e.target.setPlaybackRate(SPEED); } catch (x) { /* not ready */ } } },
       },
     });
     poll = setInterval(() => {
       if (player && player.getCurrentTime) { try { onTime(player.getCurrentTime()); } catch (e) { /* not ready */ } }
     }, 500);
   }
-  return { play, stop, onTime, pause, resume };
+  const setSpeed = r => { try { player && player.setPlaybackRate && player.setPlaybackRate(r); } catch (e) { /* not ready */ } };
+  /* what the player is really doing, for tests */
+  const state = () => { try { return player && player.getPlaybackRate ? { rate: player.getPlaybackRate(), t: player.getCurrentTime(), st: player.getPlayerState() } : null; } catch (e) { return null; } };
+  return { play, stop, onTime, pause, resume, setSpeed, state };
 })();
+function nextSpeed(btn, media) {
+  SPEED = SPEEDS[(SPEEDS.indexOf(SPEED) + 1) % SPEEDS.length];
+  try { localStorage.setItem('cl2.speed', String(SPEED)); } catch (e) { /* ignore */ }
+  if (media) media.playbackRate = SPEED; else WATCH.setSpeed(SPEED);
+  btn.textContent = speedLabel();
+}
 window.WATCH = WATCH;
 
 /* one tap question: used by predict, fill the gap, and the pauses inside a video */
@@ -746,6 +763,7 @@ function watchStep(app, s) {
   /* Full screen is ours, not YouTube's: the whole stage goes full screen, so a pause question still shows over the video.
      Phones that cannot put an element full screen get the same layout filling the page. */
   const fsBtn = h('button', { class: 'quiet', type: 'button', text: 'Full screen', onclick: () => toggleFs() });
+  const speedBtn = h('button', { class: 'quiet', type: 'button', text: speedLabel(), 'aria-label': 'Playback speed, tap to change', onclick: () => nextSpeed(speedBtn) });
   const exitBtn = h('button', { class: 'fs-exit', type: 'button', text: 'Exit full screen', onclick: () => toggleFs(false) });
   const theater = h('div', { class: 'theater' }, host, qbox, exitBtn);
   const isFs = () => document.fullscreenElement === theater || theater.classList.contains('fs');
@@ -805,7 +823,7 @@ function watchStep(app, s) {
     theater,
     s.note ? h('p', { class: 'muted', text: s.note }) : null,
     h('div', { class: 'row end' }, status,
-      h('div', { class: 'row quiets' }, fsBtn, h('button', { class: 'quiet', type: 'button', onclick: () => finish(false), text: 'Skip' }))),
+      h('div', { class: 'row quiets' }, speedBtn, fsBtn, h('button', { class: 'quiet', type: 'button', onclick: () => finish(false), text: 'Skip' }))),
     s.nocode ? null : codeAlong()));
   WATCH.play(host, v.id, s.start, s.end, tick).catch(() => {
     if (my !== RUN) return;
