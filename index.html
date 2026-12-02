@@ -504,6 +504,63 @@ body.noscroll { overflow: hidden; }
 @keyframes rise { from { transform: translateY(8px); } to { transform: none; } }
 @media (max-width: 560px) { [data-theme^="minimal"] h1 { font-size: 44px; } [data-theme^="minimal"] h2 { font-size: 33px; } [data-theme^="minimal"] .bignum { font-size: 110px; } }
 @media (prefers-reduced-motion: reduce) { [data-theme^="minimal"] main > * { animation: none; } }
+/* the practice terminal (term.js): a real terminal's shape, in the page's own colours */
+.tm { background: #070707; border: 1px solid var(--line-2); border-radius: 14px; padding: 16px 18px; font: 14.5px/1.55 var(--mono); color: #e6e1d6; cursor: text; }
+.tm:focus-within { border-color: var(--accent); }
+.tm-screen { max-height: 340px; overflow-y: auto; }
+.tm-screen pre { margin: 0; font: inherit; }
+/* one line of output per row; a long line wraps with its continuation indented, so it still reads as one line */
+.tm-screen pre > span { display: block; white-space: pre-wrap; word-break: break-word; padding-left: 2ch; text-indent: -2ch; }
+.tm-cmd { color: #e6e1d6; }
+.tm-out { color: #b9b4a8; }
+.tm-err { color: var(--miss); }
+.tm-line { display: flex; align-items: baseline; gap: 10px; }
+.tm-ps { color: var(--accent); white-space: nowrap; }
+.tm-in { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: #f1ede4; font: 16px/1.55 var(--mono); padding: 0; caret-color: var(--accent); }
+@media (max-width: 560px) { .tm { padding: 14px; font-size: 12.5px; } .tm-ps { font-size: 12.5px; } .vz-big { font-size: 19px; } }
+.hint { padding-left: 14px; border-left: 2px solid var(--line-2); }
+/* cyber teaching visuals */
+.vz-hops { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.vz-box { border: 1px solid var(--line-2); border-radius: 12px; padding: 14px; min-height: 76px; transition: border-color .2s, color .2s; color: var(--muted); }
+.vz-box b { display: block; font: 500 15px var(--sans); color: var(--text); }
+.vz-box span { font: 12.5px var(--mono); }
+.vz-box.on { border-color: var(--accent); } .vz-box.on b { color: var(--accent); }
+.vz-wire { display: grid; gap: 6px; }
+.vz-msgline { display: grid; grid-template-columns: 116px 1fr; gap: 12px; align-items: baseline; font: 13.5px/1.5 var(--mono); padding: 10px 0 10px 14px; border-left: 2px solid var(--line-2); animation: rise .3s cubic-bezier(.2, .7, .2, 1); }
+.vz-msgline .dir { color: var(--muted); font-size: 12px; }
+.vz-msgline.on { border-left-color: var(--accent); }
+.vz-msgline pre { margin: 0; font: inherit; white-space: pre-wrap; word-break: break-word; }
+.vz-msgline.bad { border-left-color: var(--miss); }
+.vz-doors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.vz-door { text-align: left; background: none; border: 1px solid var(--line-2); border-radius: 12px; padding: 14px 16px; min-height: 72px; display: grid; gap: 2px; transition: border-color .15s; }
+.vz-door .pn { font: 500 20px var(--mono); }
+.vz-door .sv { font-size: 14px; color: var(--muted); }
+.vz-door em { font: 500 11.5px var(--sans); font-style: normal; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.vz-door.open { border-color: var(--accent); } .vz-door.open em { color: var(--accent); }
+.vz-door.shut { border-color: var(--line-2); opacity: .75; }
+.vz-door:hover { border-color: var(--text); }
+.vz-query { font: 14.5px/1.6 var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; white-space: pre-wrap; word-break: break-word; }
+.vz-query .in { color: var(--st); }
+.vz-query .gone { color: var(--cm); text-decoration: line-through; }
+.vz-query .bad { color: var(--miss); }
+.vz-table { width: 100%; border-collapse: collapse; font: 13px/1.45 var(--mono); }
+.vz-table th { text-align: left; font: 500 11.5px var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line-2); }
+.vz-table td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.vz-table tr.hide { display: none; }
+.vz-table-wrap { overflow-x: auto; }
+.vz-bits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.vz-bitgroup { border: 1px solid var(--line-2); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.vz-bitgroup .who { font: 500 11.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.vz-bitrow { display: flex; gap: 6px; }
+.vz-bit { flex: 1; font: 500 16px var(--mono); background: none; border: 1px solid var(--line-2); border-radius: 8px; min-height: 44px; color: var(--muted); }
+.vz-bit.on { border-color: var(--accent); color: var(--accent); background: var(--tint); }
+.vz-big { font: 500 26px var(--mono); letter-spacing: .02em; }
+.vz-big .num { color: var(--accent); }
+.vz-hash { font: 13px/1.5 var(--mono); word-break: break-all; color: var(--muted); }
+.vz-hash b { color: var(--accent); font-weight: 500; }
+@media (max-width: 560px) { .vz-hops { grid-template-columns: 1fr; } .vz-msgline { grid-template-columns: 1fr; gap: 2px; } .vz-bits { grid-template-columns: 1fr; } }
+/* area picker */
+.area.here { border-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -518,12 +575,16 @@ body.noscroll { overflow: hidden; }
 </header>
 <main id="app"></main>
 <div id="auto"></div>
-<script src="srs.js?v=202611301818"></script>
-<script src="course.js?v=202611301818"></script>
-<script src="visuals.js?v=202611301818"></script>
-<script src="studio.js?v=202611301818"></script>
-<script src="sync.js?v=202611301818"></script>
-<script src="app.js?v=202611301818"></script>
+<script src="srs.js?v=202612020157"></script>
+<script src="course.js?v=202612020157"></script>
+<script src="course_cyber.js?v=202612020157"></script>
+<script src="visuals.js?v=202612020157"></script>
+<script src="visuals_cyber.js?v=202612020157"></script>
+<script src="term.js?v=202612020157"></script>
+<script src="studio.js?v=202612020157"></script>
+<script src="sync.js?v=202612020157"></script>
+<script src="app.js?v=202612020157"></script>
+<script>/* test bot: only on this computer, never on a published copy */ if (/^(127\.0\.0\.1|localhost)$/.test(location.hostname) && new URLSearchParams(location.search).has("bot")) { var b = document.createElement("script"); b.src = "bot.js"; document.body.appendChild(b); }</script>
 <script>if (new URLSearchParams(location.search).has("sim")) { var s = document.createElement("script"); s.src = "sim.js"; document.body.appendChild(s); }</script>
 </body>
 </html>

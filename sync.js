@@ -44,6 +44,9 @@ const SYNC = (() => {
     m.certs = Object.assign({}, b.certs, a.certs);
     const lab = new Set(); m.laterLabs = [...(b.laterLabs || []), ...(a.laterLabs || [])].filter(x => { const k = x.join(':'); if (lab.has(k) || m.done[x[0]]) return false; lab.add(k); return true; });
     m.intro = !!(a.intro || b.intro);
+    /* areas (2026-12-02): the Cybersecurity area's progress is merged the same way, and the area in use is kept */
+    if (a.cy || b.cy) m.cy = merge(Object.assign(blank(), a.cy || {}), Object.assign(blank(), b.cy || {}));
+    m.area = a.area || b.area;
     return m;
   }
 
@@ -56,7 +59,8 @@ const SYNC = (() => {
     let j = null; try { j = await r.json(); } catch (e) { /* empty */ }
     return { status: r.status, j };
   }
-  const adopt = state => { S = Object.assign(blank(), state); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } };
+  /* the saved object is ROOT (every area), not S (only the area on screen) */
+  const adopt = state => { adoptRoot(state); try { localStorage.setItem(KEY, JSON.stringify(ROOT)); } catch (e) { /* ignore */ } };
   const OFFLINE = 'Offline. Your progress is safe on this device and will sync when you are back online.';
   /* the sign-in was removed on the server (signed out everywhere): stop quietly, keep the progress here */
   const lost = () => { meta = null; keep(); lastErr = 'This device was signed out. Type your name in the You tab to keep syncing.'; };
@@ -67,9 +71,9 @@ const SYNC = (() => {
     try {
       for (let tries = 0; tries < 3; tries++) {
         const sent = edits;
-        const { status, j } = await call('PUT', '/me', { rev: meta.rev, state: S }, keepalive);
+        const { status, j } = await call('PUT', '/me', { rev: meta.rev, state: ROOT }, keepalive);
         if (status === 200) { meta.rev = j.rev; if (edits === sent) meta.dirty = false; keep(); lastOk = Date.now(); lastErr = ''; break; }
-        if (status === 409 && j) { adopt(merge(S, j.state)); meta.rev = j.rev; keep(); continue; }
+        if (status === 409 && j) { adopt(merge(ROOT, j.state)); meta.rev = j.rev; keep(); continue; }
         if (status === 401) { lost(); break; }
         lastErr = status === 413 ? 'Your progress is too large to sync.' : 'Could not reach the sync service.'; break;
       }
@@ -82,7 +86,7 @@ const SYNC = (() => {
     try {
       const { status, j } = await call('GET', '/me');
       if (status === 200) {
-        if (j.rev > meta.rev) { adopt(meta.dirty ? merge(S, j.state) : j.state); meta.rev = j.rev; keep(); changed = true; }
+        if (j.rev > meta.rev) { adopt(meta.dirty ? merge(ROOT, j.state) : j.state); meta.rev = j.rev; keep(); changed = true; }
         lastOk = Date.now(); lastErr = '';
       } else if (status === 401) lost();
     } catch (e) { lastErr = OFFLINE; }
@@ -99,14 +103,14 @@ const SYNC = (() => {
     edits++; meta.dirty = true; keep();
     clearTimeout(timer); timer = setTimeout(() => push(), 2000);
   }
-  const fresh = () => !Object.keys(S.pos).length && !Object.keys(S.done).length && !S.days.length;
+  const fresh = () => rootIsNew();
   const NET = 'Could not reach Code Lab. Check your connection and try again.';
   /* add a name: this device's progress becomes that name's progress */
   async function signup(rawName) {
     const name = showName(rawName);
     if (!NAME_OK.test(name)) return { ok: false, msg: nameHelp };
     let res;
-    try { res = await call('POST', '/signup', { name, state: S }); } catch (e) { return { ok: false, msg: NET }; }
+    try { res = await call('POST', '/signup', { name, state: ROOT }); } catch (e) { return { ok: false, msg: NET }; }
     if (res.status === 409) return { ok: false, taken: true, msg: 'Someone already uses that name. Try adding a last initial.' };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
     meta = { name: res.j.name, token: res.j.token, rev: res.j.rev, dirty: false }; keep(); lastOk = Date.now(); lastErr = '';
@@ -121,7 +125,7 @@ const SYNC = (() => {
     if (res.status === 404) return { ok: false, notFound: true, name: showName(rawName) };
     if (res.status !== 200) return { ok: false, msg: res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Something went wrong. Try again.' };
     const j = res.j, mine = fresh();
-    adopt(mine ? j.state : merge(S, j.state));
+    adopt(mine ? j.state : merge(ROOT, j.state));
     meta = { name: j.name, token: j.token, rev: j.rev, dirty: !mine }; keep(); lastOk = Date.now(); lastErr = '';
     if (meta.dirty) await push();
     tell();

@@ -404,9 +404,10 @@ function certCards() {
   const mine = S.certs || (S.certs = {});
   const when = new Date(CERTS_CHECKED + 'T12:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   return h('section', { class: 'stack-s' },
-    h('div', {}, h('h2', { text: 'Official badges and certificates' }),
-      h('p', { class: 'lead', text: 'Code Lab gets you ready. These come from the companies and schools themselves, so the name on them is one people already know.' })),
-    CERTS.map(c => {
+    h('div', {}, h('h2', { text: AT().certsTitle }),
+      h('p', { class: 'lead', text: AT().certsLead })),
+    /* the ones on the road come first, in the order you reach them */
+    CERTS.slice().sort((a, b) => (a.nudge ? a.milestone : 99) - (b.nudge ? b.milestone : 99)).map(c => {
       const need = c.after.filter(n => !S.done[n]);
       const earned = mine[c.key];
       const box = h('div', { class: 'stack-s' });
@@ -432,7 +433,7 @@ function certCards() {
         inp.focus();
       }
       drawBox(false);
-      return h('section', { class: 'card stack-s' },
+      return h('section', { class: 'card stack-s', id: 'cert-' + c.key },
         h('div', { class: 'row end' }, h('span', { class: 'tag', text: c.by }), h('span', { class: 'tag' + (earned ? ' on' : ''), text: earned ? 'Earned' : c.kind })),
         h('h3', { text: c.name }),
         h('dl', { class: 'facts' },
@@ -441,6 +442,7 @@ function certCards() {
           h('dt', { text: 'Time' }), h('dd', { text: c.time }),
           h('dt', { text: 'Level' }), h('dd', { text: c.level })),
         h('p', { class: 'small', text: c.fit }),
+        c.checked ? h('p', { class: 'small muted', text: 'Checked on ' + c.by + '’s own page on ' + new Date(c.checked + 'T12:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) + '.' }) : null,
         h('p', { class: 'small muted', text: need.length ? 'Best after level ' + need[need.length - 1] + ' here.' : 'You have finished the levels here that lead into this.' }),
         h('div', { class: 'row' }, h('a', { class: 'btn' + (need.length ? ' ghost' : ''), style: 'text-decoration:none', href: c.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the official page' })),
         box);

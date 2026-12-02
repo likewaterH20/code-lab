@@ -35,15 +35,74 @@ const DEMO = new URLSearchParams(location.search).get('demo');
 /* cl2: levels were renumbered on 2026-11-28, so older saved progress would point at the wrong levels */
 const KEY = 'cl2.state';
 const blank = () => ({ v: 1, pos: {}, done: {}, cards: {}, stats: {}, portfolio: [], days: [], lastRev: {}, watched: {}, skipped: {}, studio: {}, certs: {}, laterLabs: [] });
-let S = blank();
-try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* start fresh */ }
-function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage full or blocked */ } if (typeof SYNC !== 'undefined') SYNC.saved(); }
+/* AREAS (2026-12-02). His words: "how about we combine it with Coder App and you can pick what area you want to learn".
+   ROOT is what is saved and synced. It is the AI area's progress, exactly as before (so nobody who already uses Code Lab
+   loses anything), plus ROOT.area (the area they picked) and ROOT.cy (the Cybersecurity area's progress, same shape).
+   S is always the progress of the area the learner is in now, so the rest of the app works unchanged. */
+let ROOT = blank();
+try { const raw = localStorage.getItem(KEY); if (raw) ROOT = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* start fresh */ }
+ROOT.cy = Object.assign(blank(), ROOT.cy || {});
+let S = ROOT;
+function save() { if (DEMO) return; try { localStorage.setItem(KEY, JSON.stringify(ROOT)); } catch (e) { /* storage full or blocked */ } if (typeof SYNC !== 'undefined') SYNC.saved(); }
+/* replace the current area's progress (reset, tests, demos) without touching the other area */
+function setS(st) {
+  if (AREA === 'ai') { const cy = ROOT.cy, area = ROOT.area; ROOT = st; ROOT.cy = cy; if (area) ROOT.area = area; S = ROOT; }
+  else { ROOT.cy = st; S = st; }
+}
+/* sync.js replaces the whole saved object when another device has newer progress */
+function adoptRoot(st) {
+  ROOT = Object.assign(blank(), st); ROOT.cy = Object.assign(blank(), ROOT.cy || {});
+  setArea(ROOT.area || 'ai');
+}
+const rootIsNew = () => { const f = x => !Object.keys(x.pos).length && !Object.keys(x.done).length && !x.days.length; return f(ROOT) && f(ROOT.cy); };
 function log(ph, d) {
   try {
     const L = JSON.parse(localStorage.getItem('cl1.log') || '[]');
     L.push([Date.now(), ph, d]);
     localStorage.setItem('cl1.log', JSON.stringify(L.slice(-400)));
   } catch (e) { /* ignore */ }
+}
+
+/* ------------------------------------------------------------- areas */
+/* Each area brings its own course (videos, levels, words, reviews, certificates) and a few lines of wording.
+   The AI area is course.js as it was. The Cybersecurity area is course_cyber.js. */
+const AREAS = {
+  ai: { name: 'AI and code', blurb: 'Learn AI, then build with it. Prompting, checking AI\u2019s work, a little code, AI coding tools and agents.', from: 'Official lessons from Anthropic, Google Cloud, GitHub and Harvard.',
+    content: { LEVELS, VIDEOS, CONCEPTS, GLOSSARY, REVIEWS, WORKED, CERTS, CERTS_CHECKED },
+    heroTitle: 'Learn AI. Then build with it.',
+    heroLead: 'No experience needed. Short video lessons, most of them official ones from Anthropic, Google Cloud and GitHub. After each one you practice right away. You also learn a little code, enough to understand what the AI is doing.',
+    mapLead: 'From what AI is, to prompting it well, to reading its code, to building with AI coding tools. A level opens when you finish the one before it.',
+    hands: 'Hands on. Have any AI assistant open in another tab.',
+    portfolioTitle: 'Portfolio', portfolioKicker: 'Your work', portfolioLead: 'Proof of what you can do: a company you made, and the code you wrote in the course.',
+    projectsLead: 'Code you wrote that works. The last level teaches the Git basics you need to put these on GitHub.', projectsEmpty: 'Your course projects land here. The first one is a business card, in your first code level.',
+    certsTitle: 'Official badges and certificates', certsLead: 'Code Lab gets you ready. These come from the companies and schools themselves, so the name on them is one people already know.' },
+  cyber: { name: 'Cybersecurity', blurb: 'Learn cybersecurity from zero, in the right order. Linux, networks, how websites work and get attacked, then real labs.', from: 'Official, free lessons from Harvard\u2019s CS50, PortSwigger, OWASP and Ubuntu, with a practice terminal built in.',
+    content: CYBER,
+    heroTitle: 'Learn cybersecurity from zero, in the right order.',
+    heroLead: 'No experience needed. Linux, networks, how websites work and how they get attacked, then real labs. The lessons come from official, free sources like Harvard\u2019s CS50 and PortSwigger. You practice right after each one, in a safe terminal built into this page.',
+    mapLead: 'The order a beginner should learn it in: the rules first, then Linux, networks and the web, then guided labs, your own lab, and small projects. A level opens when you finish the one before it.',
+    hands: 'Hands on, on your own computer.',
+    portfolioTitle: 'Next steps', portfolioKicker: 'After the course', portfolioLead: 'Official certificates worth aiming for, and the projects you built here.',
+    projectsLead: 'Code you wrote that works, from the projects level. Put them on GitHub to show what you can do.', projectsEmpty: 'Your projects land here. The first one is a security report, in the projects level.',
+    certsTitle: 'Official certificates to aim for', certsLead: 'This course gets you started. These come from the schools and organizations themselves, so the name on them is one employers already know.' },
+};
+let AREA = 'ai';
+const AT = () => AREAS[AREA];
+/* switch the whole app to an area: its course, its words, its progress */
+function setArea(a) {
+  AREA = AREAS[a] ? a : 'ai';
+  const c = AREAS[AREA].content;
+  LEVELS = c.LEVELS; VIDEOS = c.VIDEOS; CONCEPTS = c.CONCEPTS; GLOSSARY = c.GLOSSARY; REVIEWS = c.REVIEWS; WORKED = c.WORKED; CERTS = c.CERTS; CERTS_CHECKED = c.CERTS_CHECKED;
+  S = AREA === 'ai' ? ROOT : ROOT.cy;
+  if (typeof buildGloss === 'function') buildGloss();
+}
+/* the very first visit: nothing picked and no progress anywhere (a friend with AI progress from before areas is not new) */
+const firstVisit = () => !ROOT.area && rootIsNew();
+function pickArea(a) {
+  ROOT.area = a; setArea(a); save(); log('area', a);
+  if (a === 'ai' && !ROOT.intro && isNew()) go('intro');   /* the AI area opens with its intro video */
+  else if (isNew()) startSession();                        /* nothing done here yet: straight into level 1 */
+  else go('home');
 }
 
 const built = L => L.steps.length > 0;
@@ -53,7 +112,7 @@ const MAIN = () => LEVELS.filter(L => !L.side);
 const levelLabel = n => { const L = levelOf(n); return L && L.side ? L.short : 'Level ' + n; };
 const outcome = L => L.builds ? 'You build: ' + L.builds + '.' : 'You leave with: ' + L.gets + '.';
 const teacher = v => v.by + (v.official ? ' (official)' : '');
-const lessonLine = L => L.docs ? 'From ' + L.docs + '.' : L.hands ? 'Hands on. Have any AI assistant open in another tab.' : 'Lesson by ' + teacher(VIDEOS[L.video]) + (L.video2 && VIDEOS[L.video2].by !== VIDEOS[L.video].by ? ' and ' + teacher(VIDEOS[L.video2]) : '') + '.';
+const lessonLine = L => L.docs ? 'From ' + L.docs + '.' : L.hands ? AT().hands : 'Lesson by ' + teacher(VIDEOS[L.video]) + (L.video2 && VIDEOS[L.video2].by !== VIDEOS[L.video].by ? ' and ' + teacher(VIDEOS[L.video2]) : '') + '.';
 /* a level opens when every built level before it is done, so unwritten levels never block the road */
 function isOpen(L) { return L.side || LEVELS.every(x => x.side || x.n >= L.n || !built(x) || S.done[x.n]); }
 const dayKey = (t = Date.now()) => { const d = new Date(t); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -89,7 +148,7 @@ const PY = (() => {
   const waiting = new Map();
   function boot() {
     failed = null;
-    worker = new Worker('py-worker.js?v=202611301818');
+    worker = new Worker('py-worker.js?v=202612020157');
     ready = new Promise(res => {
       worker.onmessage = e => {
         if ('ready' in e.data) { if (!e.data.ready) failed = e.data.error || 'Python did not load.'; res(e.data.ready); return; }
@@ -295,7 +354,8 @@ function render() {
   const inSession = VIEW === 'session';
   const nav = $('nav');
   if (inSession) mount(nav, h('button', { type: 'button', onclick: () => go('home'), text: 'Exit' }));
-  else mount(nav, [['home', 'Learn'], ['map', 'Map'], ['portfolio', 'Portfolio'], ['sync', 'You']].map(([v, label]) =>
+  else if (VIEW === 'areas' && firstVisit()) mount(nav);
+  else mount(nav, [['home', 'Learn'], ['map', 'Map'], ['portfolio', AT().portfolioTitle], ['sync', 'You']].map(([v, label]) =>
     h('button', { type: 'button', 'aria-current': VIEW === v || (v === 'home' && VIEW === 'end') || (v === 'portfolio' && VIEW === 'studio') ? 'page' : null, onclick: () => go(v), text: label })));
   $('prog').hidden = !inSession;
   if (inSession) $('prog').firstElementChild.style.width = Math.round(100 * SESS.i / SESS.q.length) + '%';
@@ -310,6 +370,7 @@ function render() {
   else if (VIEW === 'end') endScreen(app);
   else if (VIEW === 'intro') introView(app);
   else if (VIEW === 'sync') syncView(app);
+  else if (VIEW === 'areas') areasView(app);
   else step(app);
   window.scrollTo(0, 0);
 }
@@ -331,7 +392,7 @@ function introView(app) {
     h('span', { class: 'tri', 'aria-hidden': 'true' }));
   v.addEventListener('play', () => { play.hidden = true; v.controls = true; });
   const leave = how => {
-    S.intro = true; save(); log('intro', how + ' ' + Math.round(v.currentTime || 0));
+    ROOT.intro = true; save(); log('intro', how + ' ' + Math.round(v.currentTime || 0));
     v.pause();
     if (fresh) startSession(); else go('home');
   };
@@ -369,13 +430,35 @@ function coursePct() {
   const done = ls.reduce((n, L) => n + (S.done[L.n] ? L.steps.length : Math.min(S.pos[L.n] || 0, L.steps.length)), 0);
   return total ? Math.floor(100 * done / total) : 0;
 }
+/* ------------------------------------------------- earn as you go */
+/* His idea (2026-12-02): going through the app, you are also taking the free official certificate courses.
+   Each one (CERTS with nudge) is suggested when you finish the level that prepares you (milestone). It opens on the
+   provider's own site, which issues the credential; you paste your link back with "I earned this one". */
+const roadBadges = () => (typeof CERTS !== 'undefined' ? CERTS : []).filter(c => c.nudge).sort((a, b) => a.milestone - b.milestone);
+const badgeEarned = c => !!(S.certs && S.certs[c.key]);
+const readyBadges = () => roadBadges().filter(c => S.done[c.milestone] && !badgeEarned(c));
+function openCert(c) {
+  go('portfolio');
+  setTimeout(() => { const el = document.getElementById('cert-' + c.key); if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 60);
+}
+function badgeNudge(c, justFinished) {
+  return h('section', { class: 'card stack-s badgenudge' },
+    h('div', { class: 'row end' }, h('span', { class: 'tag on', text: 'Earn a real badge' }), h('span', { class: 'tag', text: c.by })),
+    h('h3', { text: c.name }),
+    h('p', { class: 'muted', text: (justFinished ? 'Level ' + c.milestone + ' got you ready for this. ' : 'You are ready for this. ') + c.gives + ' Time: ' + c.time.toLowerCase() + '.' }),
+    h('div', { class: 'row' },
+      h('a', { class: 'btn', style: 'text-decoration:none', href: c.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the free course' }),
+      h('button', { class: 'btn ghost', type: 'button', text: 'I earned it', onclick: () => openCert(c) })),
+    h('p', { class: 'small muted', text: 'It opens on ' + c.by + '’s own site, which gives you the credential. Then come back and save your link.' }));
+}
 function courseBar(big) {
   const pct = coursePct(), L = currentLevel();
   const line = pct >= 100 ? 'You finished the course.' : (L ? 'Level ' + L.n + ' of ' + MAIN().length + ', ' + L.title : '');
   return h('div', { class: 'coursebar' + (big ? ' big' : '') },
     h('div', { class: 'row end' }, h('span', { class: 'pct', text: pct + '%' }), h('span', { class: 'small muted', text: big ? 'of the course done' : line })),
     h('div', { class: 'meter', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct), 'aria-label': 'Course progress' }, h('i', { style: 'width:' + pct + '%' })),
-    big && line ? h('p', { class: 'small muted', text: line + '.' }) : null);
+    big && line ? h('p', { class: 'small muted', text: line + '.' }) : null,
+    roadBadges().length ? h('p', { class: 'small muted', text: 'Real badges earned: ' + roadBadges().filter(badgeEarned).length + ' of ' + roadBadges().length }) : null);
 }
 function syncView(app) {
   const st = SYNC.status();
@@ -430,6 +513,37 @@ function youSignedIn(app, st, note) {
     h('button', { class: 'quiet', type: 'button', text: 'Sign out on this device', onclick: () => { if (confirm('Sign out on this device? Your progress stays here and in your account.')) { SYNC.signOut(); render(); } } })));
 }
 
+/* -------------------------------------------------------------- areas */
+/* Pick what to learn. First visit: this comes before anything else (then the AI area still opens with its intro
+   video, his rule from 2026-11-29). Later: "Switch area" on Learn. Each area keeps its own progress. */
+function areaPct(a) {
+  const c = AREAS[a].content, st = a === 'ai' ? ROOT : ROOT.cy;
+  const ls = c.LEVELS.filter(L => !L.side && L.steps.length);
+  const total = ls.reduce((n, L) => n + L.steps.length, 0);
+  const done = ls.reduce((n, L) => n + (st.done[L.n] ? L.steps.length : Math.min(st.pos[L.n] || 0, L.steps.length)), 0);
+  return total ? Math.floor(100 * done / total) : 0;
+}
+function areasView(app) {
+  const first = firstVisit();
+  mount(app, h('div', { class: 'stack' },
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Code Lab' })),
+      h('h1', { text: first ? 'What do you want to learn?' : 'Switch area' }),
+      h('p', { class: 'lead', text: first ? 'Pick one to start. You can switch any time, and each area keeps its own progress.' : 'Each area keeps its own progress, so nothing is lost when you switch.' })),
+    h('div', { class: 'stack-s' }, Object.entries(AREAS).map(([key, A]) => {
+      const pct = areaPct(key), here = !first && key === AREA;
+      const levels = A.content.LEVELS.filter(L => !L.side).length;
+      return h('section', { class: 'card stack-s area' + (here ? ' here' : '') },
+        h('div', { class: 'row end' }, h('span', { class: 'tag' + (here ? ' on' : ''), text: here ? 'You are here' : levels + ' levels' }), pct ? h('span', { class: 'small muted', text: pct + '% done' }) : null),
+        h('h2', { text: A.name }),
+        h('p', { class: 'muted', text: A.blurb }),
+        h('p', { class: 'small muted', text: A.from }),
+        pct ? h('div', { class: 'meter', style: 'margin-top:12px' }, h('i', { style: 'width:' + pct + '%' })) : null,
+        h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn' + (here ? ' ghost' : ''), type: 'button', 'data-area': key, onclick: () => pickArea(key),
+          text: here ? 'Keep going here' : first ? 'Start ' + A.name : pct ? 'Switch to ' + A.name : 'Start ' + A.name })));
+    })),
+    first ? h('button', { class: 'link', type: 'button', onclick: () => go('sync'), text: 'Started on another device? Type your name.' }) : null));
+}
+
 /* --------------------------------------------------------------- home */
 function home(app) {
   const L = currentLevel();
@@ -437,10 +551,10 @@ function home(app) {
   const days = dayCount();
   const kids = [];
   if (!Object.keys(S.pos).length && !S.days.length) {
-    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Code Lab' })), h('h1', { text: 'Learn AI. Then build with it.' }),
-      h('p', { class: 'lead', text: 'No experience needed. Short video lessons, most of them official ones from Anthropic, Google Cloud and GitHub. After each one you practice right away. You also learn a little code, enough to understand what the AI is doing.' })));
+    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Code Lab' }), '  ·  ' + AT().name), h('h1', { text: AT().heroTitle }),
+      h('p', { class: 'lead', text: AT().heroLead })));
   } else {
-    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker', style: 'margin:0' }, h('b', { text: days > 0 ? 'Day ' + days : 'Welcome back' }), '  ·  ', owned() + ' skills practiced')));
+    kids.push(h('div', { class: 'ai' }, h('div', { class: 'kicker', style: 'margin:0' }, h('b', { text: days > 0 ? 'Day ' + days : 'Welcome back' }), '  ·  ' + AT().name + '  ·  ', owned() + ' skills practiced')));
     kids.push(courseBar(false));
   }
   if (L) {
@@ -466,6 +580,8 @@ function home(app) {
       due ? h('div', { class: 'row end', style: 'margin-top:20px' }, h('span', { class: 'small muted', text: due + ' due for review' }),
         h('button', { class: 'btn', type: 'button', onclick: () => startSession(), text: 'Review' })) : h('p', { class: 'small muted', text: 'Nothing is due for review today.' })));
   }
+  /* a badge you are ready for and have not saved yet */
+  { const c = readyBadges()[0]; if (c) kids.push(badgeNudge(c, false)); }
   if (S.laterLabs.length) {
     kids.push(h('div', { class: 'row end sideline' }, h('span', { class: 'small muted' }, S.laterLabs.length + (S.laterLabs.length === 1 ? ' hands-on task you skipped' : ' hands-on tasks you skipped')),
       h('button', { class: 'quiet', type: 'button', onclick: () => startLaterLabs(), text: 'Do them now' })));
@@ -480,7 +596,9 @@ function home(app) {
   const sy = typeof SYNC !== 'undefined' ? SYNC.status() : { on: false };
   kids.push(h('div', { class: 'row end sideline' },
     h('button', { class: 'quiet', type: 'button', onclick: () => go('sync'), text: sy.on ? 'Signed in as ' + sy.name : 'Save your progress for your phone and computer' }),
-    h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: S.intro ? 'Watch the intro again' : 'Watch the one-minute intro' })));
+    AREA === 'ai' ? h('button', { class: 'quiet', type: 'button', onclick: () => go('intro'), text: ROOT.intro ? 'Watch the intro again' : 'Watch the one-minute intro' }) : null));
+  kids.push(h('div', { class: 'row end sideline' }, h('span', { class: 'small muted' }, 'Area  ·  ', h('span', { style: 'color:var(--text)', text: AT().name })),
+    h('button', { class: 'quiet', type: 'button', onclick: () => go('areas'), text: 'Switch area' })));
   mount(app, h('div', { class: 'stack' }, kids));
   PY.warm();
 }
@@ -578,6 +696,7 @@ function step(app) {
   else if (s.t === 'lab') labStep(app, s);
   else if (s.t === 'see') seeStep(app, s);
   else if (s.t === 'read') readStep(app, s);
+  else if (s.t === 'term') termStep(app, s);
   else codeStep(app, s);
 }
 
@@ -675,6 +794,8 @@ const HOWTO = {
   project: 'Build it one step at a time. Run it as often as you like.',
   lab: 'Do this in any AI assistant, in another tab: for example ChatGPT, Claude or Gemini. Then bring the result back here.',
   see: 'Tap through it. This is the idea from the lesson, made visible.',
+  term: 'Type the command and press Enter. This terminal is pretend, so nothing you type can break your computer.',
+  machine: 'Do this on your own computer. Then bring the result back here.',
   ai: 'Have an AI write this. Paste its code in the box and press Run. The checks are real.',
 };
 function head(kind, sub, title, how, ...more) {
@@ -688,8 +809,12 @@ function head(kind, sub, title, how, ...more) {
    word shows on a screen, at most 3 per screen, and once a learner has opened a word it is not marked again
    (it stays in the Words list on the Map). Never in a question: that would give the answer away. Only in explanations,
    instructions and reading text. GLOSSARY lives in course.js. */
-const GL = GLOSSARY.map(([pat, word, mean]) => ({ word, mean, re: new RegExp('^(?:' + pat + ')$', /^[A-Z]/.test(pat) ? '' : 'i') }));
-const GL_ANY = new RegExp('\\b(' + GLOSSARY.map(g => g[0]).join('|') + ')\\b', 'gi');
+let GL = [], GL_ANY = /$^/g;
+function buildGloss() {
+  GL = GLOSSARY.map(([pat, word, mean]) => ({ word, mean, re: new RegExp('^(?:' + pat + ')$', /^[A-Z]/.test(pat) ? '' : 'i') }));
+  GL_ANY = new RegExp('\\b(' + GLOSSARY.map(g => g[0]).join('|') + ')\\b', 'gi');
+}
+buildGloss();
 let GL_SEEN = new Set(), GL_COUNT = 0;
 const knownWords = () => { try { return JSON.parse(localStorage.getItem('cl2.words') || '{}'); } catch (e) { return {}; } };
 function learnWord(w) { try { const k = knownWords(); k[w] = Date.now(); localStorage.setItem('cl2.words', JSON.stringify(k)); } catch (e) { /* ignore */ } }
@@ -946,6 +1071,120 @@ function seeStep(app, s) {
   });
 }
 
+/* --------------------------------------------------------------- term */
+/* A practice Linux terminal (term.js). The learner types real commands into a
+   pretend machine, so nothing can break. A step lists goals, shown as a checklist:
+     { label, ran: 'regex on the command' , out: 'regex on what it printed' }  met once, and stays met
+     { label, err: 'regex on the error it printed' }  met once, and stays met (ran / out / err can be combined, with cwd too)
+     { label, cwd: '/path' } / { label, mode: ['path', 'regex on -rwxr-xr-x'] } / { label, exists: 'path' } / { label, file: ['path', 'regex'] }  must be true now
+     after: k  the goal can only be met once goal k is met (for "go in, then come back out") 
+   After two commands that move nothing forward, a hint shows. After four, "Show me". */
+function termStep(app, s) {
+  const my = RUN;
+  const M = TERM.machine(s.preset);
+  if (s.cwd) M.cwd = TERM.norm(s.cwd, TERM.HOME);
+  for (const c of s.setup || []) M.run(c);
+  M.history.length = 0;
+  const screen = h('div', { class: 'tm-screen', role: 'log', 'aria-live': 'polite' });
+  const ps = h('span', { class: 'tm-ps', text: M.prompt() });
+  const inp = h('input', { class: 'tm-in', type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'send', 'aria-label': 'Type a command, then press Enter' });
+  const box = h('div', { class: 'tm', onclick: () => { if (!window.getSelection().toString()) inp.focus({ preventScroll: true }); } }, screen, h('label', { class: 'tm-line' }, ps, inp));
+  const goals = s.goals.map(g => Object.assign({ met: false }, g));
+  const checksHost = h('div'), hintHost = h('div', { class: 'stack-s' }), out = h('div');
+  let idle = 0, showed = false, finished = false, hi = null;
+  const live = g => g.cwd != null || g.mode || g.exists || g.gone || g.file;
+  const sticky = g => g.ran || g.out || g.err;
+  function holds(g, cmd, res) {
+    if (g.ran && !(cmd != null && new RegExp(g.ran).test(cmd))) return false;
+    if (g.out && !(res && res.out && new RegExp(g.out, 'm').test(res.out))) return false;
+    if (g.err && !(res && res.err && new RegExp(g.err, 'm').test(res.err))) return false;
+    if (g.file) { const n = M.get(TERM.norm(g.file[0], TERM.HOME)); if (!n || n.t !== 'f' || !new RegExp(g.file[1], 'm').test(n.text)) return false; }
+    if (g.cwd != null && M.cwd !== g.cwd) return false;
+    if (g.mode && !new RegExp(g.mode[1]).test(M.mode(g.mode[0]) || '')) return false;
+    if (g.exists && !M.get(TERM.norm(g.exists, TERM.HOME))) return false;
+    if (g.gone && M.get(TERM.norm(g.gone, TERM.HOME))) return false;
+    return true;
+  }
+  function drawChecks() {
+    mount(checksHost, h('ul', { class: 'checks' }, goals.map(g => h('li', { class: g.met ? 'ok' : null }, h('i', { text: g.met ? '✓' : '' }), h('span', { text: g.label })))));
+  }
+  function print(cls, text) { if (text) screen.appendChild(h('pre', { class: cls }, String(text).split('\n').map(l => h('span', { text: l || ' ' })))); }
+  function enter(cmd) {
+    if (my !== RUN) return;
+    print('tm-cmd', M.prompt() + ' ' + cmd);
+    const res = M.run(cmd);
+    if (res.clear) mount(screen);
+    print('tm-out', res.out); print('tm-err', res.err);
+    ps.textContent = M.prompt();
+    screen.scrollTop = screen.scrollHeight;
+    let moved = false;
+    for (const g of goals) {
+      if (g.after != null && !goals[g.after].met) continue;
+      const now = !sticky(g) ? holds(g) : (g.met || holds(g, cmd, res));
+      if (now && !g.met) moved = true;
+      g.met = now;
+    }
+    drawChecks();
+    log('term', [s.title, cmd, !!res.err]);
+    if (finished) return;
+    if (goals.every(g => g.met)) return finish();
+    if (!cmd.trim()) return;
+    idle = moved ? 0 : idle + 1;
+    if (idle >= 2 && s.hint && !hintHost.querySelector('.hint')) hintHost.prepend(h('p', { class: 'hint small' }, h('b', { text: 'Hint. ' }), gloss(s.hint)));
+    if (idle >= 4 && s.answer && !hintHost.querySelector('.show')) {
+      hintHost.appendChild(h('button', { class: 'link show', type: 'button', text: 'Show me the command', onclick: e => {
+        showed = true; e.target.remove();
+        hintHost.appendChild(h('div', { class: 'stack-s' }, h('pre', { class: 'code wrap', text: [].concat(s.answer).join('\n') }),
+          h('p', { class: 'small muted', text: 'Type it yourself and press Enter. Typing it is how your hands learn it.' })));
+        inp.focus({ preventScroll: true });
+      } }));
+    }
+  }
+  function finish() {
+    finished = true;
+    const clean = !showed;
+    rate(s.c, clean ? 3 : 1);
+    SESS.done++; if (clean) SESS.first++; else SESS.miss[s.c] = (SESS.miss[s.c] || 0) + 1;
+    mount(out, h('div', { class: 'verdict ok' }, h('p', {}, h('b', { text: 'Done. ' }), gloss(s.why || '')),
+      h('p', { class: 'small muted', style: 'margin-top:8px', text: 'The terminal still works. Try more commands, or press Enter on an empty line to go on.' })));
+    waitNext(advance);
+  }
+  /* Tab finishes a file or folder name, like a real terminal */
+  function complete() {
+    const v = inp.value, m = /(\S*)$/.exec(v), word = m[1];
+    const slash = word.lastIndexOf('/');
+    const dirPart = slash >= 0 ? word.slice(0, slash + 1) : '', base = slash >= 0 ? word.slice(slash + 1) : word;
+    const d = M.get(TERM.norm(dirPart || '.', M.cwd));
+    if (!d || d.t !== 'd') return;
+    const hits = Object.keys(d.kids).filter(k => k.startsWith(base) && (base.startsWith('.') || !k.startsWith('.')));
+    if (hits.length === 1) inp.value = v.slice(0, v.length - word.length) + dirPart + hits[0] + (d.kids[hits[0]].t === 'd' ? '/' : ' ');
+    else if (hits.length > 1) { print('tm-out', hits.join('  ')); screen.scrollTop = screen.scrollHeight; }
+  }
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const cmd = inp.value; inp.value = ''; hi = null;
+      if (!cmd.trim() && finished && nextFn) { nextFn(); return; }
+      enter(cmd);
+    } else if (e.key === 'Tab') { e.preventDefault(); complete(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!M.history.length) return;
+      hi = hi == null ? M.history.length : hi;
+      hi = Math.max(0, Math.min(M.history.length, hi + (e.key === 'ArrowUp' ? -1 : 1)));
+      inp.value = M.history[hi] || '';
+    } else if (e.key === 'l' && e.ctrlKey) { e.preventDefault(); mount(screen); }
+  });
+  if (s.motd) print('tm-out', s.motd);
+  for (const g of goals) g.met = false;
+  drawChecks();
+  mount(app, h('div', { class: 'stack' },
+    head('Terminal', CONCEPTS[s.c] || s.c, s.title, HOWTO.term, h('p', { class: 'prompt' }, gloss(s.task))),
+    box, checksHost, hintHost, out));
+  termStep.api = { type: c => { inp.value = ''; enter(c); }, M };
+  setTimeout(() => { if (my === RUN && matchMedia('(pointer: fine)').matches) inp.focus({ preventScroll: true }); }, 0);
+}
+
 /* ---------------------------------------------------------------- lab */
 /* Hands on: the learner does something in a real AI assistant and brings the
    result back. The app does not call an AI. The checks are simple and honest:
@@ -960,7 +1199,7 @@ function labStep(app, s) {
   const checksHost = h('div', { class: 'stack-s' }), reflectHost = h('div', { class: 'stack-s' }), out = h('div');
   let shown = false, finished = false;
   const built = () => s.prompts ? '' : !s.fields ? s.prompt : s.prompt.replace(/\{(\w+)\}/g, (_, k) => vals[k].trim() || '(' + s.fields.find(f => f.key === k).label.toLowerCase() + ')');
-  const copyLabel = s.pastes && !s.pastes.length ? 'Copy brief' : 'Copy prompt';
+  const copyLabel = s.copyLabel || (s.pastes && !s.pastes.length ? 'Copy brief' : 'Copy prompt');
   const copy = h('button', { class: 'btn ghost', type: 'button', text: copyLabel, onclick: () => {
     navigator.clipboard.writeText(built()).then(() => { copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = copyLabel; }, 1500); }, () => { copy.textContent = 'Select it and copy by hand'; });
   } });
@@ -1007,17 +1246,19 @@ function labStep(app, s) {
     mount(checksHost, h('ul', { class: 'checks' }, list.map(([t, ok]) => h('li', { class: ok ? 'ok' : null }, h('i', { text: ok ? '✓' : '' }), h('span', { text: t })))));
     if (!left && !shown) { shown = true; reflect(); }
   }
-  const skip = h('button', { class: 'link', type: 'button', text: 'I cannot use an AI right now. Skip this one.', onclick: () => {
+  const skip = h('button', { class: 'link', type: 'button', text: s.skip || 'I cannot use an AI right now. Skip this one.', onclick: () => {
     if (finished) return; finished = true;
     SESS.done++; SESS.miss[s.c] = (SESS.miss[s.c] || 0) + 1; log('lab-skip', s.title);
     if (s.level != null && !S.laterLabs.some(x => x[0] === s.level && x[1] === s.idx)) S.laterLabs.push([s.level, s.idx]);
     save(); advance();
   } });
   mount(app, h('div', { class: 'stack' },
-    head('Hands on', CONCEPTS[s.c] || s.c, s.title, s.pastes && !s.pastes.length ? null : HOWTO.lab, h('p', { class: 'prompt' }, gloss(s.task))),
+    head('Hands on', CONCEPTS[s.c] || s.c, s.title, s.how || (s.pastes && !s.pastes.length ? null : HOWTO.lab), h('p', { class: 'prompt' }, gloss(s.task))),
+    s.links ? h('div', { class: 'row' }, s.links.map(([label, url]) => h('a', { class: 'btn ghost', style: 'text-decoration:none', href: url, target: '_blank', rel: 'noopener noreferrer', text: label }))) : null,
     s.fields ? h('div', { class: 'stack-s' }, s.fields.map(f => field(f.label, '', v => { vals[f.key] = v; update(); }, { hint: f.hint, area: f.area, rows: 3 }))) : null,
-    s.prompts ? s.prompts.map(([label, text]) => { const b = h('button', { class: 'btn ghost', type: 'button', text: 'Copy prompt', onclick: () => { navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy prompt'; }, 1500); }, () => { b.textContent = 'Select it and copy by hand'; }); } }); return h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: label }), h('pre', { class: 'code wrap', text }), h('div', { class: 'row' }, b)); })
-      : h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: s.pastes && !s.pastes.length ? 'Your brief' : 'The prompt to send' }), promptPre, h('div', { class: 'row' }, copy)),
+    s.prompts ? s.prompts.map(([label, text]) => { const b = h('button', { class: 'btn ghost', type: 'button', text: copyLabel, onclick: () => { navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = copyLabel; }, 1500); }, () => { b.textContent = 'Select it and copy by hand'; }); } }); return h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: label }), h('pre', { class: 'code wrap', text }), h('div', { class: 'row' }, b)); })
+      : s.prompt == null && !s.fields ? null
+      : h('div', { class: 'stack-s' }, h('span', { class: 'tag', text: s.promptLabel || (s.pastes && !s.pastes.length ? 'Your brief' : 'The prompt to send') }), promptPre, h('div', { class: 'row' }, copy)),
     boxes.map((b, i) => field(b.label, '', v => { pasted[i] = v; update(); }, { area: true, rows: 4 })),
     checksHost, reflectHost, out, s.pastes && !s.pastes.length ? null : skip));
   update();
@@ -1173,6 +1414,7 @@ function endScreen(app) {
       SESS.finishedSide ? h('p', { class: 'lead', text: 'Short course finished: ' + SESS.finishedSide + '.' }) : null,
       opened ? h('p', { class: 'lead', text: built(opened) ? 'Level ' + opened.n + ' is open: ' + opened.title + '.' : 'Level ' + (opened.n - 1) + ' is done. Level ' + opened.n + ', ' + opened.title + ', is being written.' }) : null),
     h('section', { class: 'card' }, rows.map(([a, b]) => h('div', { class: 'stat' }, h('span', { class: 'muted', text: a }), h('b', { text: b })))),
+    (() => { const c = readyBadges().find(x => x.milestone === SESS.level); return c ? badgeNudge(c, true) : null; })(),
     worst ? h('p', { class: 'muted', text: 'You missed ' + (CONCEPTS[worst[0]] || worst[0]) + ' ' + worst[1] + (worst[1] === 1 ? ' time' : ' times') + ' today. The app will bring it back until it is easy.' }) : null,
     h('div', { class: 'row replies' },
       h('button', { class: 'btn ghost', type: 'button', onclick: () => go('home'), text: 'Done for today' }),
@@ -1185,10 +1427,10 @@ function map(app) {
   let armed = false;
   const reset = h('button', { class: 'link', type: 'button', text: 'Reset my progress', onclick: () => {
     if (!armed) { armed = true; reset.textContent = 'Tap again to erase everything'; return; }
-    S = blank(); save(); go('home');
+    setS(blank()); save(); go('home');
   } });
   mount(app, h('div', { class: 'stack' },
-    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Map' })), h('h1', { text: 'The road' }), h('p', { class: 'lead', text: 'From what AI is, to prompting it well, to reading its code, to building with AI coding tools. A level opens when you finish the one before it.' })),
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Map' })), h('h1', { text: 'The road' }), h('p', { class: 'lead', text: AT().mapLead })),
     h('div', { class: 'stack-s' }, MAIN().map(L => {
       const done = !!S.done[L.n], isCur = cur && cur.n === L.n, open = isOpen(L) && built(L);
       const state = done ? 'Done' : isCur ? 'You are here' : !built(L) ? 'Being written' : 'Locked';
@@ -1210,6 +1452,7 @@ function map(app) {
         h('p', { class: 'small muted', text: lessonLine(L) + '  ' + outcome(L) }),
         done ? null : h('div', {}, h('button', { class: 'btn' + (at ? '' : ' ghost'), type: 'button', onclick: () => startSession(L), text: at ? 'Continue' : 'Start' })));
     })),
+    h('p', { class: 'small muted', text: 'Reset only clears your ' + AT().name + ' progress.' }),
     reset));
 }
 
@@ -1218,10 +1461,10 @@ function portfolio(app) {
   const items = S.portfolio.slice().sort((a, b) => a.level - b.level);
   const file = p => p.title.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '.py';
   mount(app, h('div', { class: 'stack' },
-    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: 'Your work' })), h('h1', { text: 'Portfolio' }), h('p', { class: 'lead', text: 'Proof of what you can do: a company you made, and the code you wrote in the course.' })),
-    studioCards(),
+    h('div', { class: 'ai' }, h('div', { class: 'kicker' }, h('b', { text: AT().portfolioKicker })), h('h1', { text: AT().portfolioTitle }), h('p', { class: 'lead', text: AT().portfolioLead })),
+    AREA === 'ai' ? studioCards() : null,
     certCards(),
-    h('div', {}, h('h2', { text: 'Course projects' }), h('p', { class: 'lead', text: 'Code you wrote that works. The last level teaches the Git basics you need to put these on GitHub.' })),
+    h('div', {}, h('h2', { text: AREA === 'ai' ? 'Course projects' : 'Your projects' }), h('p', { class: 'lead', text: AT().projectsLead })),
     items.length ? items.map(p => {
       const copy = h('button', { class: 'btn ghost', type: 'button', text: 'Copy', onclick: () => { navigator.clipboard.writeText(p.code).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Could not copy'; }); } });
       return h('section', { class: 'card stack-s' },
@@ -1229,22 +1472,33 @@ function portfolio(app) {
         h('h3', { text: p.title }), codeBlock(p.code),
         h('div', { class: 'row' },
           h('a', { class: 'btn ghost', style: 'text-decoration:none', download: file(p), href: URL.createObjectURL(new Blob([p.code + '\n'], { type: 'text/x-python' })), text: 'Download ' + file(p) }), copy));
-    }) : h('section', { class: 'card locked' }, h('p', { class: 'muted', text: 'Your course projects land here. The first one is a business card, in your first code level.' }))));
+    }) : h('section', { class: 'card locked' }, h('p', { class: 'muted', text: AT().projectsEmpty }))));
 }
 
-window.CL = { get S() { return S; }, get SESS() { return SESS; }, go, startSession, get LEVELS() { return LEVELS; }, fresh: () => { S = blank(); SESS = null; }, due: () => dueReviewable(), PY, codeStep, save, levelOf };
-if (DEMO) {
-  S = Object.assign(blank(), { pos: DEMO === 'code' ? { 8: 2 } : DEMO === 'lab' ? { 4: 1 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true } : DEMO === 'lab' ? { 1: true, 2: true, 3: true } : { 1: true, 2: true }, days: [dayKey()] });
+window.CL = { get S() { return S; }, get ROOT() { return ROOT; }, get AREA() { return AREA; }, setArea, pickArea, get SESS() { return SESS; }, go, startSession, get LEVELS() { return LEVELS; },
+  fresh: () => { ROOT = blank(); ROOT.cy = blank(); setArea('ai'); SESS = null; }, due: () => dueReviewable(), PY, codeStep, save, levelOf };
+setArea(ROOT.area || 'ai');
+/* design review: &area=cyber shows a demo screen from the Cybersecurity area (never saved) */
+if (DEMO && new URLSearchParams(location.search).get('area')) setArea(new URLSearchParams(location.search).get('area'));
+if (DEMO && AREA === 'cyber') {
+  const upTo = n => { const d = {}; for (let k = 1; k < n; k++) d[k] = true; return d; };
+  setS(Object.assign(blank(), { pos: DEMO === 'code' ? { 9: 2 } : DEMO === 'lab' ? { 8: 2 } : {}, done: upTo(DEMO === 'code' ? 9 : DEMO === 'lab' ? 8 : DEMO === 'term' ? 2 : 4), days: [dayKey()] }));
+} else if (DEMO) {
+  setS(Object.assign(blank(), { pos: DEMO === 'code' ? { 8: 2 } : DEMO === 'lab' ? { 4: 1 } : { 3: 7 }, done: DEMO === 'code' ? { 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true } : DEMO === 'lab' ? { 1: true, 2: true, 3: true } : { 1: true, 2: true }, days: [dayKey()] }));
   S.cards = { genai: FSRS.rate(null, 3), limits: FSRS.rate(null, 3), fourd: FSRS.rate(null, 3) };
   if (DEMO.indexOf('watch') === 0) { S.pos = {}; S.done = {}; S.cards = {}; }
-  if (DEMO === 'intro') { S = blank(); VIEW = 'intro'; }
+  if (DEMO === 'intro') { setS(blank()); VIEW = 'intro'; }
+  if (DEMO === 'areas') { ROOT.area = undefined; VIEW = 'areas'; }
 }
-/* first visit: the intro comes before anything else */
-if (!DEMO && !S.intro && isNew() && !new URLSearchParams(location.search).has('sim')) VIEW = 'intro';
+/* first visit: pick an area first. The AI area then opens with its intro video (his rule, 2026-11-29). */
+if (!DEMO && !new URLSearchParams(location.search).has('sim')) {
+  if (!ROOT.area && rootIsNew()) VIEW = 'areas';
+  else if (AREA === 'ai' && !ROOT.intro && isNew()) VIEW = 'intro';
+}
 if (DEMO === 'sync') VIEW = 'sync';
 render();
 if (typeof SYNC !== 'undefined') SYNC.boot((kind, r) => {
-  if (kind === 'pulled' && VIEW !== 'session' && VIEW !== 'end' && VIEW !== 'studio') { if (VIEW === 'intro' && !isNew()) go('home'); else render(); }
+  if (kind === 'pulled' && VIEW !== 'session' && VIEW !== 'end' && VIEW !== 'studio') { if ((VIEW === 'intro' || (VIEW === 'areas' && ROOT.area)) && !isNew()) go('home'); else render(); }
 });
 if (DEMO && DEMO.indexOf('studio-') === 0) {
   const b = { what: 'We fix cracked phone screens in under an hour', who: 'Students and busy parents', feel: 'fast, friendly, honest', name: 'Glassback', tagline: 'Your screen, fixed in an hour', color: '#0a6cff', color2: '#101820' };
@@ -1262,6 +1516,9 @@ if (DEMO && DEMO.indexOf('studio-') === 0) {
   for (const x of MAIN()) if (x.n < L.n) S.done[x.n] = true;
   S.pos[L.n] = Number(new URLSearchParams(location.search).get('at')) || 0;
   startSession();
+} else if (DEMO === 'term') {
+  const found = LEVELS.map(L => L.steps.map((s, i) => [L, s, i])).flat().find(x => x[1].t === 'term');
+  if (found) { SESS = { q: [Object.assign({}, found[1], { level: found[0].n, idx: found[2] })], i: 0, first: 0, done: 0, miss: {}, before: 0, opened: null, level: found[0].n }; VIEW = 'session'; render(); }
 } else if (DEMO === 'map') {
   go('map');
 } else if (DEMO === 'certs') {
@@ -1281,7 +1538,7 @@ if (DEMO && DEMO.indexOf('studio-') === 0) {
     if (go.length) go[Math.min(k, go.length - 1)].click();
     k++;
   }, 750);
-} else if (DEMO && DEMO !== 'home' && DEMO !== 'intro' && DEMO !== 'sync') {
+} else if (DEMO && DEMO !== 'home' && DEMO !== 'intro' && DEMO !== 'sync' && DEMO !== 'areas') {
   startSession();
   if (DEMO === 'wrong') document.querySelector('.choice:not([data-right])').click();
   if (DEMO === 'watchfs') { watchStep.api.fs(true); setTimeout(() => { document.querySelector('.theater').classList.add('fs'); WATCH.onTime(63); }, 1500); }

@@ -1,3 +1,5 @@
+/* CODE LAB: the course for the AI and code area.
+   The course globals are `var` (not const) so the app can swap in another area's course (course_cyber.js). */
 /* CODE LAB: the course.
    Every level = the best YouTube lesson for the topic (embedded, never
    downloaded), cut into short segments, each followed by drills on exactly
@@ -17,7 +19,7 @@
    check : python run after the learner's code; `out` holds what was printed.
            Raise AssertionError("message") to fail with that message. */
 
-const VIDEOS = {
+var VIDEOS = {
   /* official, first-party lessons */
   af_1:   { id: 'JpGtOfSgR-c', by: 'Anthropic', official: true, year: 2025, name: 'AI Fluency, Lesson 1: Introduction to AI Fluency' },
   af_2b:  { id: 'W4Ua6XFfX9w', by: 'Anthropic', official: true, year: 2025, name: 'AI Fluency, Lesson 2B: The 4D Framework' },
@@ -53,7 +55,7 @@ const VIDEOS = {
 };
 
 /* Plain names for the skills the app tracks. */
-const CONCEPTS = {
+var CONCEPTS = {
   print: 'print()', strings: 'text in quotes', repeat: 'repeating text',
   fourd: 'the 4 Ds', delegation: 'delegation', describe: 'describing what you want', pcontext: 'giving context',
   pexamples: 'showing examples', pthink: 'think first', prole: 'role and tone', iterate: 'improving a prompt',
@@ -76,7 +78,7 @@ const CONCEPTS = {
 /* Words the course keeps on purpose, each with a plain meaning a learner can tap open (added 2026-11-30).
    His words: "make the vocabulary digestible" and "easy reading but effective in learning it". So the real word
    stays (it is what the lessons and the job use) and the meaning is one tap away. [match, word, meaning]. */
-const GLOSSARY = [
+var GLOSSARY = [
   ['delegation', 'Delegation', 'Deciding which work you do, which work the AI does, and how to split it.'],
   ['discernment', 'Discernment', 'Judging what the AI gives you: is it right, is it useful, and did it get there the right way?'],
   ['diligence', 'Diligence', 'Using AI responsibly: keeping private things private, being honest about AI’s part, and owning the result.'],
@@ -122,7 +124,7 @@ const GLOSSARY = [
 ];
 
 /* Solved examples the coach shows after two misses on the same skill. */
-const WORKED = {
+var WORKED = {
   print: { code: `print("Good morning")`, notes: ['print is the command.', 'The text goes inside the brackets, in quotes.', 'Python shows exactly what is between the quotes.'] },
   repeat: { code: `print("-" * 5)`, notes: ['Text times a number repeats the text.', 'This prints -----'] },
   variables: { code: `city = "Newark"\nyear = 2026\nprint(city)\nprint(year)`, notes: ['Name on the left, one = sign, value on the right.', 'Text gets quotes. Numbers and True/False do not.', 'Use the name later with no quotes.'] },
@@ -772,7 +774,7 @@ assert "The answer is 7" in out, "Print agent(3, 4) at the bottom."`,
 ];
 
 /* Extra quick checks for spaced review, so a review is never the same card twice in a row. */
-const REVIEWS = [
+var REVIEWS = [
   { c: 'print', code: 'print("Hi")\nprint("there")', choices: ['Hi there', 'Hi\nthere', 'Hithere'], answer: 1, why: 'Each print starts a new line.' },
   { c: 'strings', code: 'print("price")', choices: ['price', 'The value of price', 'An error'], answer: 0, why: 'In quotes it is plain text, not a variable.' },
   { c: 'repeat', code: 'print("ab" * 3)', choices: ['ab3', 'ababab', 'An error'], answer: 1, why: 'Text times a number repeats the text.' },
@@ -1001,7 +1003,7 @@ const SEE_GIT = { t: 'see', c: 'git', viz: 'git', title: 'A change, from your fo
   intro: 'Three places, and two commands to move between them. Step through one change, then a second.',
   point: 'Edit, add, commit. Every commit is a version you can return to, and the message tells you why it exists.' };
 
-const LEVELS = [
+var LEVELS = [
   withSteps(relevel(1, 1), [['During pre-training, what is the model practicing over and over?', SEE_PREDICT], ['What is the context window?', SEE_WINDOW]]),
   relevel(2, 2),
   withSteps(relevel(3, 3), [['"Do not give me the answer. Ask me questions so I work it out myself." What kind of description is this?', SEE_ANATOMY]]),
@@ -1021,13 +1023,43 @@ const LEVELS = [
    `kind` is the provider's own word for what you get. Do not upgrade a
    "badge" to a "certificate".
    ====================================================================== */
-const CERTS_CHECKED = '2026-11-28';
-const CERTS = [
+var CERTS_CHECKED = '2026-11-28';
+var CERTS = [
+  /* EARN AS YOU GO (2026-12-02). His words: "if you're taking or using the app you're basically taking the free
+     certificate apps ... as you going through the app and learning and actually taking us a certificate course".
+     So each of these is suggested the moment the learner finishes the level that prepares them for it
+     (milestone), and it opens on the provider's own site, which issues the credential. nudge: true = suggested.
+     Each one checked on the provider's own page on 2026-12-02 (checked). */
+  { key: 'salesforce_genai_basics', name: 'Generative AI Basics', by: 'Salesforce Trailhead', kind: 'Trailhead badge', checked: '2026-12-02',
+    gives: 'A Trailhead badge, shown on your Trailhead profile.',
+    cost: 'No price is shown on the official page. You sign in with a Trailhead account.', time: 'About 20 minutes, 2 short units',
+    level: 'Foundational, for anyone',
+    fit: 'Covers what generative AI can do and the technology behind it, which levels 1 to 5 here have just taught you.', after: [1, 2, 3, 4, 5], milestone: 5, nudge: true,
+    url: 'https://trailhead.salesforce.com/content/learn/modules/generative-ai-basics' },
+  { key: 'google_intro_genai', name: 'Introduction to Generative AI', by: 'Google', kind: 'Badge', checked: '2026-12-02',
+    gives: 'A Google Skills badge ("Earn a badge today!" on their page).',
+    cost: 'No price is shown on the official page. You sign in to Google Skills.', time: '45 minutes',
+    level: 'Introductory',
+    fit: 'What generative AI is, how it is used, and how it differs from older machine learning. Level 7 here covers the same ground.', after: [1, 7], milestone: 7, nudge: true,
+    url: 'https://www.skills.google/course_templates/536' },
+  { key: 'anthropic_claude_code_action', name: 'Claude Code in Action', by: 'Anthropic', kind: 'Completion certificate', checked: '2026-12-02',
+    gives: 'A completion certificate from Anthropic Academy, after a course quiz.',
+    cost: 'Free to register ("Register | FREE" on their page). Following along means running Claude Code, which needs a paid Claude plan or an API key.',
+    time: 'Not stated on their page',
+    level: 'Hands-on, after you have used an AI coding tool',
+    fit: 'How to steer, set up and check longer Claude Code sessions. Level 10 here gets you ready for it.', after: [10], milestone: 10, nudge: true,
+    url: 'https://anthropic.skilljar.com/claude-code-in-action' },
+  { key: 'microsoft_genai_agents', name: 'Introduction to generative AI and agents', by: 'Microsoft Learn', kind: 'Achievement', checked: '2026-12-02',
+    gives: 'An achievement on your Microsoft Learn profile, plus a pass mark if you pass the check at the end.',
+    cost: 'No price is shown on the official page. You sign in with a Microsoft account to keep your progress.', time: 'About 40 minutes, 7 short units with a check at the end',
+    level: 'Beginner',
+    fit: 'Language models, prompts and AI agents. Levels 7 to 13 here cover all three.', after: [7, 13], milestone: 13, nudge: true,
+    url: 'https://learn.microsoft.com/en-us/training/modules/fundamentals-generative-ai/' },
   { key: 'anthropic_fluency', name: 'AI Fluency: Framework and foundations', by: 'Anthropic', kind: 'Completion badge',
     gives: 'A completion badge, after a final assessment. Anthropic calls it a badge, not a certificate.',
     cost: 'Free', time: 'About 4 hours, 14 lessons',
     level: 'For everyone, at any stage',
-    fit: 'Levels 1 to 6 here are built on this course, so you will move through it quickly.', after: [1, 2, 3, 4, 5, 6],
+    fit: 'Levels 1 to 6 here are built on this course, so you will move through it quickly.', after: [1, 2, 3, 4, 5, 6], milestone: 6, nudge: true,
     url: 'https://academy.claude.com/courses/ai-fluency-framework-foundations' },
   { key: 'anthropic_claude_code', name: 'Claude Code 101', by: 'Anthropic', kind: 'Completion badge',
     gives: 'A completion badge, after a quiz.',
